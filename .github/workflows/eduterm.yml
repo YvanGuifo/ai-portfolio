@@ -1,0 +1,35 @@
+name: EduTerm
+
+on:
+  push:
+    paths: ["projects/08-eduterm/**", ".github/workflows/eduterm.yml"]
+  pull_request:
+    paths: ["projects/08-eduterm/**", ".github/workflows/eduterm.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: projects/08-eduterm/backend
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Installer
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Tests (API, WebSocket, unitaires)
+        run: pytest -q
+      - name: Construire l'image étudiante
+        run: docker build -t eduterm-student:latest ../student-image
+      - name: Tests d'intégration Docker (isolation réelle)
+        run: pytest -q -m docker
+      - name: Construire l'image serveur
+        run: docker build -t eduterm-server:ci .
