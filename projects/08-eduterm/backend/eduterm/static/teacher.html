@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EduTerm — Tableau de bord enseignant</title>
+  <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/teacher.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Edu<span>Term</span></div><span class="muted">tableau de bord enseignant</span>
+    <span id="classname" class="muted"></span>
+    <div class="spacer"></div>
+    <span id="events-state" class="badge">…</span>
+    <span id="who" class="muted"></span>
+    <button id="logout" class="small">Déconnexion</button>
+  </header>
+
+  <div class="layout">
+    <aside class="side">
+      <h2>Mes classes</h2>
+      <ul id="classes" class="class-list"></ul>
+      <form id="new-class" class="panel stack">
+        <h3>Nouvelle classe</h3>
+        <input name="name" placeholder="ex. TI307 — TP2 groupe B" required maxlength="128">
+        <input name="image" placeholder="image (optionnel)" maxlength="255">
+        <button class="primary" type="submit">Créer</button>
+      </form>
+    </aside>
+
+    <main class="content">
+      <div id="empty" class="panel">Sélectionnez ou créez une classe.</div>
+      <section id="classroom" class="hidden">
+        <div class="toolbar">
+          <div class="stats" id="stats"></div>
+          <div class="spacer"></div>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button data-tab="grid" class="active">Grille en direct</button>
+          <button data-tab="table">Étudiants</button>
+          <button data-tab="feed">Flux des commandes</button>
+          <button data-tab="manage">Gestion</button>
+        </nav>
+
+        <div id="tab-grid">
+          <div class="toolbar">
+            <label class="muted"><input type="checkbox" id="live-grid" checked> Aperçus en direct</label>
+            <label class="muted"><input type="checkbox" id="only-online"> Connectés uniquement</label>
+          </div>
+          <div id="grid" class="grid"></div>
+        </div>
+
+        <div id="tab-table" class="hidden">
+          <table>
+            <thead><tr><th></th><th>Étudiant</th><th>État</th><th>Dernière activité</th><th>Dernière commande</th><th></th></tr></thead>
+            <tbody id="students"></tbody>
+          </table>
+        </div>
+
+        <div id="tab-feed" class="hidden">
+          <p class="muted">Commandes de toute la classe, en temps réel (en rouge : code retour ≠ 0).</p>
+          <div id="feed" class="feed"></div>
+        </div>
+
+        <div id="tab-manage" class="hidden">
+          <form id="enroll" class="panel">
+            <h3>Inscrire des étudiants</h3>
+            <p class="muted">Une ligne par étudiant : <code>identifiant;Prénom Nom</code> (séparateur <code>;</code> ou <code>,</code>). Les comptes inexistants sont créés avec un mot de passe initial, affiché une seule fois.</p>
+            <textarea name="lines" placeholder="jdupont;Jeanne Dupont&#10;mmartin;Malik Martin"></textarea>
+            <button class="primary" type="submit">Inscrire</button>
+          </form>
+          <div class="panel">
+            <h3>Exports</h3>
+            <p class="muted">Historique horodaté des commandes (CSV). La version pseudonymisée remplace les identifiants par S001, S002… (usage recherche).</p>
+            <button id="export">Exporter l'historique</button>
+            <button id="export-pseudo">Exporter (pseudonymisé)</button>
+            <button id="show-audit">Journal d'audit</button>
+          </div>
+          <div id="audit" class="panel hidden"></div>
+          <div class="panel">
+            <h3>Zone sensible</h3>
+            <button id="delete-class" class="danger">Supprimer la classe et tous ses conteneurs</button>
+          </div>
+          <form id="new-teacher" class="panel stack hidden">
+            <h3>Administration — créer un compte enseignant</h3>
+            <input name="username" placeholder="identifiant" required>
+            <input name="display_name" placeholder="Nom affiché" required>
+            <button type="submit">Créer</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="box">
+      <header>
+        <h3 id="m-title"></h3>
+        <span id="m-status" class="badge"></span>
+        <button id="m-control">✋ Prendre la main</button>
+        <select id="m-sessions" aria-label="Sessions enregistrées"></select>
+        <button id="m-replay">▶ Rejouer</button>
+        <button id="m-download">⬇ .cast</button>
+        <button id="m-stop">Arrêter</button>
+        <button id="m-reset" class="danger">Réinitialiser</button>
+        <button id="m-close">✕</button>
+      </header>
+      <div class="body">
+        <div id="m-term" class="big"></div>
+        <div id="m-history" class="history"></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

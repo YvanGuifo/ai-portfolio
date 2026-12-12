@@ -1,0 +1,15 @@
+# Caddy : HTTPS automatique (Let's Encrypt) et relais HTTP/WebSocket vers EduTerm.
+# EDUTERM_DOMAIN=tp.mon-ecole.fr  → certificat public ; =localhost → certificat local (tests).
+{$EDUTERM_DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	reverse_proxy eduterm:8000 {
+		# Les WebSocket restent ouvertes pendant toute la séance.
+		stream_timeout 12h
+		stream_close_delay 5m
+	}
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EduTerm — Mon terminal</title>
+  <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/student.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Edu<span>Term</span></div>
+    <select id="classroom" aria-label="Classe"></select>
+    <span id="conn" class="badge">…</span>
+    <span id="observed" class="badge warn hidden" title="Votre enseignant voit ce terminal"></span>
+    <span id="control" class="badge err hidden"></span>
+    <div class="spacer"></div>
+    <span id="who" class="muted"></span>
+    <button id="logout" class="small">Déconnexion</button>
+  </header>
+  <main class="student-main">
+    <div id="term" class="term-host"></div>
+  </main>
+  <div id="overlay" class="overlay-msg hidden"><div id="overlay-text"></div></div>
+</body>
+</html>
