@@ -2,7 +2,7 @@
 name = "eduterm"
 version = "0.1.0"
 description = "Terminaux Linux supervisés pour l'enseignement : un conteneur par étudiant, tableau de bord enseignant temps réel."
-readme = "../README.md"
+readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "A. Yvan GUIFO FODJO" }]
