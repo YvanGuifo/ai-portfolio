@@ -1,6 +1,10 @@
-# Caddy : HTTPS automatique (Let's Encrypt) et relais HTTP/WebSocket vers EduTerm.
-# EDUTERM_DOMAIN=tp.mon-ecole.fr  → certificat public ; =localhost → certificat local (tests).
-{$EDUTERM_DOMAIN} {
+# Caddy : relais HTTP/WebSocket vers EduTerm.
+# EDUTERM_DOMAIN contrôle l'adresse du site :
+#   tp.mon-ecole.fr  → certificat Let's Encrypt
+#   localhost         → certificat auto-signé local
+#   :443              → accepte n'importe quel Host (tunnel Cloudflare, etc.)
+# Par défaut :443 pour compatibilité tunnel.
+{$EDUTERM_DOMAIN::443} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	reverse_proxy eduterm:8000 {

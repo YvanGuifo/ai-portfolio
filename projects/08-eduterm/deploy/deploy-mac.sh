@@ -57,7 +57,7 @@ if [ -f .env ]; then
 else
     SECRET_KEY=$(openssl rand -hex 32)
     cat > .env <<ENVEOF
-EDUTERM_DOMAIN=localhost
+# EDUTERM_DOMAIN non défini → Caddy accepte tout Host (compatible tunnel).
 DOCKER_GID=0
 EDUTERM_SECRET_KEY=${SECRET_KEY}
 EDUTERM_COOKIE_SECURE=false
