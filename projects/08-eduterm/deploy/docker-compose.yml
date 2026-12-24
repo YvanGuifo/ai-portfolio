@@ -39,7 +39,7 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      EDUTERM_DOMAIN: ${EDUTERM_DOMAIN:-localhost}
+      EDUTERM_DOMAIN: ${EDUTERM_DOMAIN:-:443}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
