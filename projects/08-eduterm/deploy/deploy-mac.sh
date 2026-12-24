@@ -116,4 +116,4 @@ echo -e "${GREEN}  Identifiants admin : admin / <votre mot de passe>${NC}"
 echo -e "${GREEN}════════════════════════════════════════════════════════════${NC}"
 echo ""
 
-cloudflared tunnel --url https://localhost --no-tls-verify
+cloudflared tunnel --url http://localhost:80

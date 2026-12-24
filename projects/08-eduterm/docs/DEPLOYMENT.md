@@ -40,7 +40,7 @@ Variables principales (toutes préfixées `EDUTERM_`, liste complète dans `back
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `EDUTERM_DOMAIN` | `localhost` | domaine servi par Caddy (certificat automatique) |
+| `EDUTERM_DOMAIN` | `:80` | domaine servi par Caddy (certificat automatique) ; **à renseigner en production**, sinon HTTP sans chiffrement (prévu pour un tunnel) |
 | `EDUTERM_SECRET_KEY` | — (obligatoire) | signature des jetons, ≥ 32 caractères |
 | `EDUTERM_DEFAULT_IMAGE` | `eduterm-student:latest` | image des postes étudiants |
 | `EDUTERM_CONTAINER_MEMORY_MB` / `_CPUS` / `_PIDS_LIMIT` | 512 / 0.5 / 256 | quotas par étudiant |
@@ -62,7 +62,7 @@ docker compose exec eduterm eduterm create-teacher yguifo --name "Dr Yvan GUIFO"
 Ouvrir `https://tp.mon-ecole.fr` : se connecter avec le compte enseignant, créer une classe,
 coller la liste des étudiants (`identifiant;Prénom Nom`), distribuer le CSV d'identifiants.
 
-> Essai local sans nom de domaine : laisser `EDUTERM_DOMAIN=localhost` ; Caddy émet alors un
+> Essai local sans nom de domaine : définir `EDUTERM_DOMAIN=localhost` ; Caddy émet alors un
 > certificat local (avertissement du navigateur à accepter).
 
 ## 5. Image par cours
