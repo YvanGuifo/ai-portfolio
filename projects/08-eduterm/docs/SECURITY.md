@@ -67,6 +67,7 @@ l'hôte. Mesures en place et recommandées :
 | CSWSH (WebSocket inter-sites) | vérification de l'en-tête `Origin` à chaque connexion (RFC 6455 §10.2) ; code 4401 sinon |
 | IDOR / BOLA | chaque requête filtre par propriétaire (`Classroom.teacher_id == user.id`) ; un objet d'autrui répond **404** |
 | Force brute | limitation par IP + identifiant ; Argon2id ; vérification à temps constant si l'utilisateur n'existe pas |
+| Fuite d'un lien d'inscription | jeton aléatoire de 192 bits ; il ne crée que des comptes étudiants, dans une seule classe, 500 inscrits au plus ; renouvelable et désactivable par l'enseignant ; inscriptions journalisées. **L'identité déclarée n'est pas vérifiée** : contrôler la liste des inscrits |
 | Jetons | HS256, `exp`/`nbf`/`iat`, algorithme imposé au décodage (`alg=none` refusé : testé) ; révocation par `token_version` |
 | Clickjacking | `X-Frame-Options: DENY`, `frame-ancestors 'none'` |
 | Traversée de chemin | téléchargement `.cast` limité au dossier des enregistrements (`is_relative_to`) |

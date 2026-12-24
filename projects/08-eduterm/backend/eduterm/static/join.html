@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EduTerm — Rejoindre une classe</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/join.js"></script>
+</head>
+<body>
+  <div class="login-wrap">
+    <div class="card">
+      <h1 class="brand">Edu<span>Term</span></h1>
+      <p id="intro" class="muted">Chargement…</p>
+
+      <form id="register" class="hidden" autocomplete="on">
+        <label>Prénom et nom
+          <input name="display_name" autocomplete="name" required maxlength="128">
+        </label>
+        <label>Identifiant (lettres sans accent, chiffres, point ou tiret)
+          <input name="username" autocomplete="username" required minlength="2" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" autocapitalize="none" spellcheck="false">
+        </label>
+        <label>Mot de passe (10 caractères minimum)
+          <input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="256">
+        </label>
+        <button class="primary" type="submit">Créer mon compte et rejoindre</button>
+        <button type="button" data-show="login">J'ai déjà un compte</button>
+      </form>
+
+      <form id="login" class="hidden" autocomplete="on">
+        <label>Identifiant
+          <input name="username" autocomplete="username" required maxlength="64" autocapitalize="none" spellcheck="false">
+        </label>
+        <label>Mot de passe
+          <input name="password" type="password" autocomplete="current-password" required maxlength="256">
+        </label>
+        <button class="primary" type="submit">Me connecter et rejoindre</button>
+        <button type="button" data-show="register">Créer un compte</button>
+      </form>
+
+      <form id="confirm" class="hidden">
+        <p id="as"></p>
+        <button class="primary" type="submit">Rejoindre la classe</button>
+        <button type="button" id="switch">Changer de compte</button>
+      </form>
+
+      <div class="error" id="err" role="alert"></div>
+      <p class="muted">Les terminaux de TP sont enregistrés à des fins de suivi pédagogique.</p>
+    </div>
+  </div>
+</body>
+</html>
