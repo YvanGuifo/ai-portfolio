@@ -121,6 +121,9 @@ tr.fail td.code { color: #fecaca; }
 .modal .history code { font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; margin-bottom: 1rem; }
 .panel h3 { margin-top: 0; }
+.invite { display: flex; gap: .5rem; }
+.invite input { flex: 1; min-width: 0; }
+.warn-text { color: #fde68a; font-size: .9rem; }
 .stack { display: grid; gap: .5rem; }
 .stack h3 { margin: 0 0 .25rem; font-size: 1rem; }
 .stack input { width: 100%; }

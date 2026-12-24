@@ -76,6 +76,20 @@ class Enrollment(Base):
     student: Mapped[User] = relationship()
 
 
+class ClassroomInvite(Base):
+    """Lien d'inscription d'une classe : quiconque détient le jeton peut la rejoindre."""
+
+    __tablename__ = "classroom_invites"
+
+    classroom_id: Mapped[int] = mapped_column(
+        ForeignKey("classrooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    classroom: Mapped[Classroom] = relationship()
+
+
 class WorkspaceStatus(enum.StrEnum):
     absent = "absent"  # jamais créé, ou supprimé
     running = "running"

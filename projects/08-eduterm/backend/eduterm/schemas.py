@@ -56,6 +56,22 @@ class ClassroomOut(BaseModel):
     created_at: datetime
 
 
+class InviteOut(BaseModel):
+    token: str | None  # None = inscription par lien désactivée
+
+
+class JoinInfoOut(BaseModel):
+    classroom_id: int
+    classroom: str
+    teacher: str
+
+
+class JoinRegisterIn(BaseModel):
+    username: str = Field(pattern=USERNAME_PATTERN)
+    display_name: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=10, max_length=256)
+
+
 class StudentRow(BaseModel):
     student: UserOut
     workspace_id: int | None

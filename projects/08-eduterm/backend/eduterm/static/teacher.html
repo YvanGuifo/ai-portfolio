@@ -65,8 +65,25 @@
         </div>
 
         <div id="tab-manage" class="hidden">
+          <div class="panel">
+            <h3>Lien d'inscription à envoyer aux étudiants</h3>
+            <div id="invite-on" class="hidden">
+              <p class="muted">Chaque étudiant ouvre ce lien, crée son compte et rejoint directement cette classe. Toute personne qui a le lien peut s'inscrire : désactivez-le une fois la classe complète.</p>
+              <div class="invite">
+                <input id="invite-link" class="mono" readonly aria-label="Lien d'inscription">
+                <button id="invite-copy" class="primary">Copier le lien</button>
+              </div>
+              <p id="invite-warning" class="warn-text"></p>
+              <button id="invite-renew" class="small">Nouveau lien</button>
+              <button id="invite-disable" class="small danger">Désactiver</button>
+            </div>
+            <div id="invite-off" class="hidden">
+              <p class="muted">L'inscription par lien est désactivée pour cette classe.</p>
+              <button id="invite-create" class="primary">Créer un lien</button>
+            </div>
+          </div>
           <form id="enroll" class="panel">
-            <h3>Inscrire des étudiants</h3>
+            <h3>Ou inscrire une liste d'étudiants</h3>
             <p class="muted">Une ligne par étudiant : <code>identifiant;Prénom Nom</code> (séparateur <code>;</code> ou <code>,</code>). Les comptes inexistants sont créés avec un mot de passe initial, affiché une seule fois.</p>
             <textarea name="lines" placeholder="jdupont;Jeanne Dupont&#10;mmartin;Malik Martin"></textarea>
             <button class="primary" type="submit">Inscrire</button>
