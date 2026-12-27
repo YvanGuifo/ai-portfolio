@@ -3,7 +3,7 @@ import { api, me } from "/static/js/api.js";
 const $ = (id) => document.getElementById(id);
 const endpoint = `/api/join/${location.pathname.split("/").pop()}`;
 let info = null;
-const forms = ["register", "login", "confirm"];
+const forms = ["register", "login", "confirm", "staff"];
 
 function show(name) {
   for (const f of forms) $(f).classList.toggle("hidden", f !== name);
@@ -57,6 +57,13 @@ $("switch").onclick = async () => {
   show("login");
 };
 
+$("staff-logout").onclick = async () => {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+    show("register");
+  } catch (e) { $("err").textContent = e.message; }
+};
+
 try {
   info = await api(endpoint);
   $("intro").textContent = `Rejoindre « ${info.classroom} », classe de ${info.teacher}`;
@@ -64,6 +71,9 @@ try {
   if (user?.role === "student") {
     $("as").textContent = `Vous êtes connecté en tant que ${user.display_name} (${user.username}).`;
     show("confirm");
+  } else if (user) { // enseignant ou administrateur : ne pas remplacer sa session sans le dire
+    $("staff-as").textContent = `Vous êtes connecté en tant que ${user.display_name}, compte enseignant.`;
+    show("staff");
   } else {
     show("register");
   }

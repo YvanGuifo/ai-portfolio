@@ -123,6 +123,7 @@ tr.fail td.code { color: #fecaca; }
 .panel h3 { margin-top: 0; }
 .invite { display: flex; gap: .5rem; }
 .invite input { flex: 1; min-width: 0; }
+.banner { display: flex; gap: 1rem; align-items: center; padding: .7rem 1rem; background: #78350f; color: #fef3c7; }
 .warn-text { color: #fde68a; font-size: .9rem; }
 .stack { display: grid; gap: .5rem; }
 .stack h3 { margin: 0 0 .25rem; font-size: 1rem; }
