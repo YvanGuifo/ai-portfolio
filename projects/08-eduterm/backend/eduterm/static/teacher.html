@@ -15,6 +15,8 @@
     <div class="spacer"></div>
     <span id="events-state" class="badge">…</span>
     <span id="who" class="muted"></span>
+    <button id="show-teachers" class="small hidden">Enseignants</button>
+    <button id="password" class="small">Mot de passe</button>
     <button id="logout" class="small">Déconnexion</button>
   </header>
 
@@ -37,6 +39,29 @@
 
     <main class="content">
       <div id="empty" class="panel">Sélectionnez ou créez une classe.</div>
+      <section id="teachers" class="hidden">
+        <div class="panel">
+          <h3>Comptes enseignants</h3>
+          <p class="muted">Chaque enseignant ne voit que ses propres classes. Désactiver un compte le déconnecte aussitôt et conserve ses classes, que vous voyez dans la liste de gauche.</p>
+          <table>
+            <thead><tr><th>Enseignant</th><th>Identifiant</th><th>Classes</th><th>Étudiants</th><th>État</th><th></th></tr></thead>
+            <tbody id="teacher-rows"></tbody>
+          </table>
+          <p id="no-teachers" class="muted hidden">Aucun compte enseignant pour le moment.</p>
+        </div>
+        <form id="new-teacher" class="panel stack">
+          <h3>Nouveau compte enseignant</h3>
+          <input name="display_name" placeholder="Prénom Nom" aria-label="Nom affiché" required maxlength="128">
+          <input name="username" placeholder="identifiant (ex. mdurand)" aria-label="Identifiant" required maxlength="64">
+          <button class="primary" type="submit">Créer</button>
+        </form>
+        <div id="teacher-credentials" class="panel hidden" role="status">
+          <h3>Accès à transmettre</h3>
+          <p class="muted">Ce mot de passe ne sera plus affiché. L'enseignant peut le changer avec le bouton « Mot de passe ».</p>
+          <pre id="teacher-credentials-text" class="mono"></pre>
+          <button id="teacher-credentials-copy">Copier</button>
+        </div>
+      </section>
       <section id="classroom" class="hidden">
         <div class="toolbar">
           <div class="stats" id="stats"></div>
@@ -105,12 +130,6 @@
             <h3>Zone sensible</h3>
             <button id="delete-class" class="danger">Supprimer la classe et tous ses conteneurs</button>
           </div>
-          <form id="new-teacher" class="panel stack hidden">
-            <h3>Administration — créer un compte enseignant</h3>
-            <input name="username" placeholder="identifiant" required>
-            <input name="display_name" placeholder="Nom affiché" required>
-            <button type="submit">Créer</button>
-          </form>
         </div>
       </section>
     </main>

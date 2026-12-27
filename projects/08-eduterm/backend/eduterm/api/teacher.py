@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
+from sqlalchemy.orm import joinedload
 
 from ..deps import (
     DbDep,
@@ -61,7 +62,11 @@ def _safe_recording_path(root_dir: str, cast_path: str | None) -> Path | None:
 # ------------------------------------------------------------------ classes
 @router.get("/classrooms", response_model=list[ClassroomOut])
 async def list_classrooms(user: TeacherDep, db: DbDep):
-    stmt = select(Classroom).order_by(Classroom.created_at.desc())
+    stmt = (
+        select(Classroom)
+        .options(joinedload(Classroom.teacher))
+        .order_by(Classroom.created_at.desc())
+    )
     if user.role != Role.admin:
         stmt = stmt.where(Classroom.teacher_id == user.id)
     return list((await db.execute(stmt)).scalars())
@@ -69,9 +74,7 @@ async def list_classrooms(user: TeacherDep, db: DbDep):
 
 @router.post("/classrooms", response_model=ClassroomOut, status_code=201)
 async def create_classroom(body: ClassroomIn, user: TeacherDep, db: DbDep, state: StateDep):
-    c = Classroom(
-        name=body.name, teacher_id=user.id, image=body.image or state.settings.default_image
-    )
+    c = Classroom(name=body.name, teacher=user, image=body.image or state.settings.default_image)
     db.add(c)
     await db.flush()
     db.add(ClassroomInvite(classroom_id=c.id, token=generate_invite_token()))
@@ -277,7 +280,9 @@ async def unenroll(
     "/classrooms/{classroom_id}/students/{student_id}/reset-password",
     response_model=CredentialOut,
 )
-async def reset_password(classroom_id: int, student_id: int, user: TeacherDep, db: DbDep):
+async def reset_password(
+    classroom_id: int, student_id: int, user: TeacherDep, db: DbDep, state: StateDep
+):
     c = await classroom_for_teacher(db, classroom_id, user)
     student = (
         await db.execute(
@@ -288,11 +293,27 @@ async def reset_password(classroom_id: int, student_id: int, user: TeacherDep, d
     ).scalar_one_or_none()
     if student is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Étudiant non inscrit dans cette classe")
+    # Le compte étudiant est commun à toutes ses classes : en changer le mot de passe ouvrirait
+    # aussi son terminal chez les autres enseignants.
+    if user.role != Role.admin:
+        elsewhere = await db.execute(
+            select(Enrollment.id)
+            .join(Classroom, Classroom.id == Enrollment.classroom_id)
+            .where(Enrollment.student_id == student.id, Classroom.teacher_id != user.id)
+            .limit(1)
+        )
+        if elsewhere.first():
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Cet étudiant est aussi inscrit chez un autre enseignant : "
+                "demandez à l'administrateur de changer son mot de passe",
+            )
     password = generate_password()
     student.password_hash = hash_password(password)
     student.token_version += 1
     await audit(db, user, "reset_password", f"user:{student.id}")
     await db.commit()
+    state.broker.disconnect_user(student.id)
     return CredentialOut(
         username=student.username, display_name=student.display_name, password=password
     )

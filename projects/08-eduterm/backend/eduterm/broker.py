@@ -37,8 +37,16 @@ from .runtime import ContainerRuntime, PtyStream, WorkspaceSpec
 log = logging.getLogger(__name__)
 
 Frame = tuple[Literal["bin"], bytes] | tuple[Literal["json"], dict[str, Any]]
+EventQueue = asyncio.Queue[dict[str, Any] | None]
 SUBSCRIBER_QUEUE_MAX = 2048  # au-delà, l'abonné est trop lent : on le déconnecte
 DEFAULT_SIZE = (120, 32)
+
+
+def _push_end(queue: asyncio.Queue) -> None:
+    """Dépose le signal de fermeture ``None``, en libérant une place si la file est pleine."""
+    if queue.full():
+        queue.get_nowait()
+    queue.put_nowait(None)
 
 
 @dataclass(eq=False)
@@ -58,10 +66,13 @@ class Subscriber:
         try:
             self.queue.put_nowait(frame)
         except asyncio.QueueFull:
-            self.dropped = True
-            with contextlib.suppress(asyncio.QueueEmpty):
-                self.queue.get_nowait()
-            self.queue.put_nowait(None)  # signal de fermeture
+            self.close()
+
+    def close(self) -> None:
+        """Demande la fermeture de la connexion (abonné trop lent ou accès révoqué)."""
+        self.dropped = True
+        self.can_write = False
+        _push_end(self.queue)
 
 
 @dataclass(frozen=True)
@@ -329,7 +340,8 @@ class Broker:
         self.on_session_end = on_session_end
         self.on_command = on_command
         self.hubs: dict[int, TerminalHub] = {}
-        self._event_subs: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
+        # classe -> {file d'événements: utilisateur abonné}
+        self._event_subs: dict[int, dict[EventQueue, int]] = {}
 
     def hub(self, info: HubInfo) -> TerminalHub:
         h = self.hubs.get(info.workspace_id)
@@ -348,18 +360,33 @@ class Broker:
             h.scrollback.clear()
 
     # --------------------------------------------- événements tableau de bord
-    def subscribe_events(self, classroom_id: int) -> asyncio.Queue[dict[str, Any]]:
-        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=1024)
-        self._event_subs.setdefault(classroom_id, set()).add(q)
+    def subscribe_events(self, classroom_id: int, user_id: int) -> EventQueue:
+        q: EventQueue = asyncio.Queue(maxsize=1024)
+        self._event_subs.setdefault(classroom_id, {})[q] = user_id
         return q
 
-    def unsubscribe_events(self, classroom_id: int, q: asyncio.Queue) -> None:
-        self._event_subs.get(classroom_id, set()).discard(q)
+    def unsubscribe_events(self, classroom_id: int, q: EventQueue) -> None:
+        self._event_subs.get(classroom_id, {}).pop(q, None)
 
     def publish(self, classroom_id: int, event: dict[str, Any]) -> None:
         for q in list(self._event_subs.get(classroom_id, ())):
             with contextlib.suppress(asyncio.QueueFull):
                 q.put_nowait(event)
+
+    def disconnect_user(self, user_id: int) -> None:
+        """Ferme les connexions temps réel d'un compte dont les jetons viennent d'être révoqués.
+
+        L'authentification n'est vérifiée qu'à l'ouverture d'une WebSocket : sans cela, une page
+        déjà ouverte continuerait à voir (et à piloter) les terminaux.
+        """
+        for hub in list(self.hubs.values()):
+            for sub in list(hub.subscribers):
+                if sub.user_id == user_id:
+                    sub.close()
+        for subs in self._event_subs.values():
+            for q, uid in subs.items():
+                if uid == user_id:
+                    _push_end(q)
 
     async def shutdown(self) -> None:
         for h in list(self.hubs.values()):
