@@ -35,6 +35,7 @@ Un enseignant ne voit **que ses classes** ; un étudiant ne voit **que son termi
 | F-CLS-3 | Réinitialiser le mot de passe d'un étudiant de sa classe | ✅ `test_reset_password_revokes_existing_sessions` |
 | F-CLS-4 | Retirer un étudiant (supprime son conteneur et son dossier) | ✅ (interface) |
 | F-CLS-5 | Supprimer une classe et tous ses conteneurs | ✅ (interface) |
+| F-CLS-7 | Lien d'inscription propre à la classe, créé avec elle : l'étudiant crée son compte (ou se connecte) et la rejoint ; lien renouvelable et désactivable | ✅ `tests/test_join.py` |
 | F-CLS-6 | Interdiction d'accéder aux classes d'un autre enseignant (réponse 404) | ✅ `test_teacher_cannot_access_other_teachers_classroom` |
 
 ### 2.3 Terminal étudiant (F-TERM)
@@ -97,6 +98,9 @@ Documentation interactive complète : `https://<serveur>/api/docs` (OpenAPI).
 | GET/POST | `/api/classrooms` | enseignant |
 | DELETE | `/api/classrooms/{id}` | enseignant propriétaire |
 | GET/POST | `/api/classrooms/{id}/students` | enseignant propriétaire |
+| GET/POST/DELETE | `/api/classrooms/{id}/invite` (lire, renouveler, désactiver le lien) | enseignant propriétaire |
+| GET | `/api/join/{token}` | porteur du lien |
+| POST | `/api/join/{token}/register` · `/api/join/{token}` | porteur du lien · étudiant connecté |
 | DELETE | `/api/classrooms/{id}/students/{sid}` | enseignant propriétaire |
 | POST | `/api/classrooms/{id}/students/{sid}/reset-password` | enseignant propriétaire |
 | GET | `/api/classrooms/{id}/commands.csv?pseudonymize=` · `/api/classrooms/{id}/audit` | enseignant propriétaire |

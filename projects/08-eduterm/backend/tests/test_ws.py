@@ -103,9 +103,14 @@ def test_teacher_watch_sees_output_and_student_is_notified(client, classroom):
             recv_until(sws, lambda f: f[0] == "json" and f[1]["type"] == "control")
             tws.send_bytes(b"pwd\r")
             recv_until(sws, lambda f: f[0] == "bin" and b"ran: pwd" in f[1])
+
         # Aucune trace de « whoami » : l'écriture en lecture seule n'a pas atteint le PTY.
-        cmds = [c["command"] for c in client.get(f"/api/workspaces/{wid}/commands").json()]
-        assert "whoami" not in cmds and cmds[-2:] == ["date", "pwd"]
+        # La sortie est diffusée avant l'écriture en base : on attend l'historique.
+        def history():
+            return [c["command"] for c in client.get(f"/api/workspaces/{wid}/commands").json()]
+
+        assert wait_for(lambda: "pwd" in history())
+        assert history() == ["date", "pwd"]
 
         def audited():
             rows = client.get(f"/api/classrooms/{cid}/audit").json()

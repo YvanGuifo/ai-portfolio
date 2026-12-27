@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .api import admin, auth, student, teacher, ws
+from .api import admin, auth, join, student, teacher, ws
 from .broker import Broker
 from .config import Settings, get_settings
 from .db import Database
@@ -98,7 +98,7 @@ def create_app(settings: Settings | None = None, start_reaper: bool = True) -> F
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    for r in (auth.router, admin.router, teacher.router, student.router, ws.router):
+    for r in (auth.router, admin.router, teacher.router, student.router, join.router, ws.router):
         app.include_router(r)
 
     # La documentation OpenAPI interactive charge des scripts tiers : CSP assouplie pour elle seule.
@@ -130,6 +130,10 @@ def create_app(settings: Settings | None = None, start_reaper: bool = True) -> F
             include_in_schema=False,
             methods=["GET"],
         )
+
+    @app.get("/join/{token}", include_in_schema=False)
+    async def join_page(token: str):
+        return FileResponse(STATIC / "join.html")
 
     return app
 

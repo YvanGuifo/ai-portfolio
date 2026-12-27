@@ -53,6 +53,7 @@ $("new-class").addEventListener("submit", async (ev) => {
     });
     ev.target.reset();
     await loadClassrooms(c.id);
+    showTab("manage"); // le lien à envoyer aux étudiants y figure en premier
   } catch (e) { toast(e.message); }
 });
 
@@ -77,6 +78,7 @@ async function openClassroom(c) {
   for (const b of $("classes").querySelectorAll("button")) {
     b.classList.toggle("active", b.textContent === c.name);
   }
+  loadInvite().catch((e) => toast(e.message));
   await refreshStudents();
   connectEvents();
   state.refreshTimer = setInterval(refreshStudents, 15000);
@@ -286,14 +288,52 @@ for (const id of ["live-grid", "only-online"]) {
 setInterval(() => { updateTileHeaders(); renderStats(); }, 10000);
 
 // ------------------------------------------------------------------ onglets
-for (const b of document.querySelectorAll(".tabs button")) {
-  b.addEventListener("click", () => {
-    for (const o of document.querySelectorAll(".tabs button")) o.classList.toggle("active", o === b);
-    for (const tab of ["grid", "table", "feed", "manage"]) {
-      $(`tab-${tab}`).classList.toggle("hidden", tab !== b.dataset.tab);
-    }
-  });
+function showTab(name) {
+  for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("active", b.dataset.tab === name);
+  for (const tab of ["grid", "table", "feed", "manage"]) $(`tab-${tab}`).classList.toggle("hidden", tab !== name);
 }
+for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => showTab(b.dataset.tab));
+
+// ------------------------------------------------------- lien d'inscription
+const HOST_WARNINGS = [
+  [/\.trycloudflare\.com$/, "Adresse temporaire : elle change à chaque relance du tunnel. Il faudra alors copier et renvoyer le lien depuis la nouvelle adresse."],
+  [/^(localhost|127\.0\.0\.1)$/, "Ce lien ne fonctionne que sur cet ordinateur. Ouvrez cette page par l'adresse publique avant de le copier."],
+];
+$("invite-warning").textContent = HOST_WARNINGS.find(([re]) => re.test(location.hostname))?.[1] ?? "";
+
+function renderInvite(token) {
+  $("invite-on").classList.toggle("hidden", !token);
+  $("invite-off").classList.toggle("hidden", Boolean(token));
+  $("invite-link").value = token ? `${location.origin}/join/${token}` : "";
+}
+async function loadInvite() {
+  const id = state.classroomId;
+  renderInvite(null);
+  const { token } = await api(`/api/classrooms/${id}/invite`);
+  if (state.classroomId === id) renderInvite(token);
+}
+async function renewInvite() {
+  const { token } = await api(`/api/classrooms/${state.classroomId}/invite`, { method: "POST" });
+  renderInvite(token);
+}
+$("invite-copy").onclick = async () => {
+  $("invite-link").select();
+  try {
+    await navigator.clipboard.writeText($("invite-link").value);
+    toast("Lien copié.");
+  } catch { toast("Copie automatique impossible : le lien est sélectionné, copiez-le au clavier."); }
+};
+$("invite-create").onclick = () => renewInvite().catch((e) => toast(e.message));
+$("invite-renew").onclick = () => {
+  if (confirm("Créer un nouveau lien ? L'ancien ne fonctionnera plus.")) renewInvite().catch((e) => toast(e.message));
+};
+$("invite-disable").onclick = async () => {
+  if (!confirm("Désactiver le lien ? Plus personne ne pourra s'inscrire par ce moyen. Les étudiants déjà inscrits le restent.")) return;
+  try {
+    await api(`/api/classrooms/${state.classroomId}/invite`, { method: "DELETE" });
+    renderInvite(null);
+  } catch (e) { toast(e.message); }
+};
 
 // ------------------------------------------------------------------ gestion
 $("enroll").addEventListener("submit", async (ev) => {

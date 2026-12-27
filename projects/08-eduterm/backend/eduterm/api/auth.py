@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 
-from ..deps import DbDep, StateDep, UserDep, audit
+from ..deps import AppState, DbDep, StateDep, UserDep, audit
 from ..models import User
 from ..schemas import LoginIn, PasswordChangeIn, UserOut
 from ..security import create_access_token, hash_password, verify_password
@@ -13,22 +13,7 @@ from ..security import create_access_token, hash_password, verify_password
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-@router.post("/login", response_model=UserOut)
-async def login(body: LoginIn, request: Request, response: Response, state: StateDep, db: DbDep):
-    client = request.client.host if request.client else "?"
-    key = f"{client}|{body.username.lower()}"
-    if state.limiter.is_blocked(key):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Trop de tentatives, réessayez plus tard"
-        )
-    user = (
-        await db.execute(select(User).where(User.username == body.username))
-    ).scalar_one_or_none()
-    ok = verify_password(body.password, user.password_hash if user else None)
-    if not ok or user is None or not user.is_active:
-        state.limiter.record_failure(key)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Identifiants invalides")
-    state.limiter.reset(key)
+def set_session_cookie(response: Response, state: AppState, user: User) -> None:
     s = state.settings
     token = create_access_token(
         user.id,
@@ -47,6 +32,25 @@ async def login(body: LoginIn, request: Request, response: Response, state: Stat
         samesite="strict",
         path="/",
     )
+
+
+@router.post("/login", response_model=UserOut)
+async def login(body: LoginIn, request: Request, response: Response, state: StateDep, db: DbDep):
+    client = request.client.host if request.client else "?"
+    key = f"{client}|{body.username.lower()}"
+    if state.limiter.is_blocked(key):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Trop de tentatives, réessayez plus tard"
+        )
+    user = (
+        await db.execute(select(User).where(User.username == body.username))
+    ).scalar_one_or_none()
+    ok = verify_password(body.password, user.password_hash if user else None)
+    if not ok or user is None or not user.is_active:
+        state.limiter.record_failure(key)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Identifiants invalides")
+    state.limiter.reset(key)
+    set_session_cookie(response, state, user)
     await audit(db, user, "login", user.username, client)
     await db.commit()
     return user

@@ -22,6 +22,7 @@ from ..deps import (
 from ..models import (
     AuditEvent,
     Classroom,
+    ClassroomInvite,
     CommandEvent,
     Enrollment,
     Role,
@@ -36,12 +37,13 @@ from ..schemas import (
     ClassroomOut,
     CommandOut,
     CredentialOut,
+    InviteOut,
     SessionOut,
     StudentRow,
     UserCreateIn,
     UserOut,
 )
-from ..security import generate_password, hash_password
+from ..security import generate_invite_token, generate_password, hash_password
 from ..services import set_status, stop_workspace
 
 router = APIRouter(prefix="/api", tags=["teacher"])
@@ -72,6 +74,7 @@ async def create_classroom(body: ClassroomIn, user: TeacherDep, db: DbDep, state
     )
     db.add(c)
     await db.flush()
+    db.add(ClassroomInvite(classroom_id=c.id, token=generate_invite_token()))
     await audit(db, user, "create_classroom", f"classroom:{c.id}", c.name)
     await db.commit()
     return c
@@ -90,6 +93,34 @@ async def delete_classroom(classroom_id: int, user: TeacherDep, db: DbDep, state
     await audit(db, user, "delete_classroom", f"classroom:{c.id}", c.name)
     await db.delete(c)
     await db.commit()
+
+
+# ------------------------------------------------------ lien d'inscription
+@router.get("/classrooms/{classroom_id}/invite", response_model=InviteOut)
+async def get_invite(classroom_id: int, user: TeacherDep, db: DbDep):
+    c = await classroom_for_teacher(db, classroom_id, user)
+    invite = await db.get(ClassroomInvite, c.id)
+    return InviteOut(token=invite.token if invite else None)
+
+
+@router.post("/classrooms/{classroom_id}/invite", response_model=InviteOut)
+async def renew_invite(classroom_id: int, user: TeacherDep, db: DbDep):
+    """Crée un nouveau lien ; le précédent cesse aussitôt de fonctionner."""
+    c = await classroom_for_teacher(db, classroom_id, user)
+    invite = await db.merge(ClassroomInvite(classroom_id=c.id, token=generate_invite_token()))
+    await audit(db, user, "renew_invite", f"classroom:{c.id}")
+    await db.commit()
+    return InviteOut(token=invite.token)
+
+
+@router.delete("/classrooms/{classroom_id}/invite", status_code=204)
+async def disable_invite(classroom_id: int, user: TeacherDep, db: DbDep):
+    c = await classroom_for_teacher(db, classroom_id, user)
+    invite = await db.get(ClassroomInvite, c.id)
+    if invite is not None:
+        await db.delete(invite)
+        await audit(db, user, "disable_invite", f"classroom:{c.id}")
+        await db.commit()
 
 
 # ---------------------------------------------------------------- étudiants
