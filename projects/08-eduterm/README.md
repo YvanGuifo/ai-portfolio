@@ -55,13 +55,12 @@ Guide complet : [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 ├── backend/            serveur FastAPI (eduterm/), frontend statique, tests, Dockerfile
 ├── student-image/      image Ubuntu 24.04 des postes étudiants + intégration shell
 ├── deploy/             docker-compose.yml, Caddyfile (HTTPS), env.example, student-net.sh
-├── tools/loadtest.py   test de charge (N étudiants simultanés)
 └── docs/               architecture, spécification, sécurité, déploiement, recherche
 ```
 
 ## Qualité
 
-- 94 tests (unitaires, API, WebSocket) + 4 tests d'intégration sur de vrais conteneurs Docker
+- 116 tests (unitaires, API, WebSocket) + 5 tests d'intégration sur de vrais conteneurs Docker
   (`pytest`, `pytest -m docker`) ; lint `ruff` ; CI GitHub Actions (`.github/workflows/eduterm.yml`).
 - Essai de bout en bout dans Chromium (1 enseignant, 3 étudiants) et test de charge
   (30 étudiants simultanés, 300 commandes, 0 erreur, p99 = 5 ms en local) — voir ARCHITECTURE §9.

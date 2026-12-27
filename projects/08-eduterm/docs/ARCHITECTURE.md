@@ -276,7 +276,7 @@ l'art. 35 si le suivi est jugé systématique).
 
 ## 9. Performance et dimensionnement
 
-**Mesure** (outil `tools/loadtest.py`, 12/12/2026) sur la machine de développement : 4 vCPU,
+**Mesure** (première version du test de charge, 12/12/2026) sur la machine de développement : 4 vCPU,
 16 Go RAM, Docker 29, image `eduterm-student` (Ubuntu 24.04).
 
 | Scénario | Résultat mesuré |
@@ -285,6 +285,11 @@ l'art. 35 si le suivi est jugé systématique).
 | Latence frappe → affichage d'une commande | médiane 2 ms, p95 3 ms, p99 5 ms, max 18 ms (en local, hors réseau) |
 | Mémoire des 30 conteneurs (bash au repos) | 78 Mio au total, soit ~2,6 Mio par étudiant |
 | Mémoire du serveur EduTerm | 84 Mio |
+
+**Mesure du 27/12/2026** (`eduterm load-test`, même type de machine : 4 vCPU, 16 Go) : 45 étudiants
+observés dans la grille en direct, une commande toutes les 4 s en moyenne dont 20 % de calculs
+Python : 0 erreur, frappe affichée en 2 ms et commande simple en 5 ms (95e centile), processeur à
+12 %. À refaire sur chaque machine d'accueil : `docker compose exec eduterm eduterm load-test`.
 
 **Interprétation prudente.** Ces chiffres valent pour des commandes légères et une latence réseau
 nulle. La charge réelle dépend des TP (compilation, Python, `htop`…). Le plafond par étudiant est

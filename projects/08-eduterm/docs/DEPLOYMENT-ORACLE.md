@@ -203,7 +203,7 @@ classe, importer les étudiants.
 
 Les 4 vCPU Ampere A1 et 24 Go de RAM sont largement suffisants pour
 30 étudiants simultanés. D'après les tests de charge réalisés sur le
-prototype (voir `tools/loadtest.py`), 30 conteneurs étudiants au repos
+prototype (voir `eduterm load-test`), 30 conteneurs étudiants au repos
 consomment environ 78 Mo de RAM au total. L'essentiel de la charge est lié
 aux compilations et exécutions des étudiants.
 
