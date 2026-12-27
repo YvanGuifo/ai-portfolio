@@ -85,9 +85,27 @@ async function openClassroom(c) {
 }
 
 // ------------------------------------------------------------------ données
+// La session est partagée par tous les onglets du navigateur : se connecter en étudiant dans un
+// autre onglet remplace celle de l'enseignant, et la liste ne peut plus être mise à jour.
+async function onRefreshError(e) {
+  const now = await me();
+  if (now && now.id === user.id) return toast(`Liste des étudiants non mise à jour : ${e.message}`);
+  $("session-lost-text").textContent = now
+    ? `Ce navigateur est maintenant connecté en tant que ${now.display_name} : ce tableau de bord n'est plus à jour. Pour tester un compte étudiant, utilisez une fenêtre de navigation privée.`
+    : "Le serveur ne répond pas ou votre session est terminée : ce tableau de bord n'est plus à jour.";
+  $("session-lost").classList.remove("hidden");
+}
+$("session-relogin").onclick = logout;
+
 async function refreshStudents() {
-  if (!state.classroomId) return;
-  const rows = await api(`/api/classrooms/${state.classroomId}/students`);
+  const id = state.classroomId;
+  if (!id) return;
+  let rows;
+  try {
+    rows = await api(`/api/classrooms/${id}/students`);
+  } catch (e) { return onRefreshError(e); }
+  $("session-lost").classList.add("hidden");
+  if (state.classroomId !== id) return; // une autre classe a été ouverte entre-temps
   state.students = rows;
   state.byWorkspace = new Map(rows.filter((r) => r.workspace_id).map((r) => [r.workspace_id, r]));
   for (const r of rows) {
