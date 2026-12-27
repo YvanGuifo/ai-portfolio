@@ -3,6 +3,7 @@
     eduterm create-admin <identifiant> [--name "Nom affiché"]
     eduterm create-teacher <identifiant> [--name "Nom affiché"]
     eduterm purge-recordings --days 180
+    eduterm load-test --max 45
 
 Le mot de passe est demandé interactivement (ou lu dans EDUTERM_INITIAL_PASSWORD pour les scripts).
 """
@@ -80,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--name", default=None)
     sp = sub.add_parser("purge-recordings")
     sp.add_argument("--days", type=int, default=180)
+    sp = sub.add_parser("load-test", help="mesurer le nombre d'étudiants supportés")
+    sp.add_argument("--max", type=int, default=45, help="nombre maximal d'étudiants (1 à 100)")
+    sp.add_argument("--duration", type=float, default=30, help="secondes de mesure par palier")
+    sp.add_argument("--base", default="http://127.0.0.1:8000", help="adresse du serveur")
     args = p.parse_args(argv)
 
     if args.cmd in ("create-admin", "create-teacher"):
@@ -90,6 +95,12 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_create_user(args.username, args.name or args.username, role, pw))
     if args.cmd == "purge-recordings":
         return purge_recordings(args.days)
+    if args.cmd == "load-test":
+        if not 1 <= args.max <= 100 or args.duration <= 0:
+            sys.exit("--max doit être entre 1 et 100, et --duration positif.")
+        from . import loadtest  # importé ici : inutile aux autres commandes
+
+        return loadtest.main(get_settings(), args.base.rstrip("/"), args.max, args.duration)
     return 2
 
 

@@ -120,7 +120,7 @@ Les règles `iptables` ne survivent pas à un redémarrage : relancer le script 
 | Sauvegarde | `docker run --rm -v eduterm_eduterm-data:/d -v $PWD:/b ubuntu tar czf /b/eduterm-$(date +%F).tgz -C /d .` |
 | Purge des enregistrements > 180 j | `docker compose exec eduterm eduterm purge-recordings --days 180` |
 | Conteneurs étudiants | `docker ps --filter label=eduterm.managed=true` |
-| Test de charge | `pip install httpx websockets && python ../tools/loadtest.py --base https://… --teacher … --password … -n 30` |
+| Test de charge (hors séance) | `docker compose exec eduterm eduterm load-test --max 45` : comptes fictifs, supprimés à la fin ; seuils et limites décrits dans `backend/eduterm/loadtest.py` |
 
 Les dossiers des étudiants sont des volumes Docker nommés `eduterm-ws-c<classe>-u<étudiant>-home`.
 
