@@ -1,0 +1,21 @@
+{
+  "name": "eduterm-edge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Maquette EduTerm : Linux dans le navigateur de l'étudiant, relais Cloudflare",
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "image": "node scripts/build-image.mjs",
+    "assets": "node scripts/copy-assets.mjs",
+    "build": "npm run assets && npm run image",
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.js",
+    "e2e": "node e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@xterm/xterm": "6.0.0",
+    "v86": "0.5.530",
+    "wrangler": "4.177.0"
+  }
+}

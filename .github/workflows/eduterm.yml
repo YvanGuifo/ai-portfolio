@@ -33,3 +33,18 @@ jobs:
         run: pytest -q -m docker
       - name: Construire l'image serveur
         run: docker build -t eduterm-server:ci .
+
+  edge:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/08-eduterm/edge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test
+      - name: Construire l'image Linux et vérifier le relais
+        run: npm run build && npx wrangler deploy --dry-run

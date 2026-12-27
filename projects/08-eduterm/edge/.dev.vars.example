@@ -1,0 +1,2 @@
+# À copier dans .dev.vars pour l'essai local. En production : npx wrangler secret put CREATE_CODE
+CREATE_CODE=remplace-ce-code-local

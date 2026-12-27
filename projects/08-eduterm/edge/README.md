@@ -1,0 +1,80 @@
+# EduTerm dans le navigateur (maquette)
+
+Le terminal Linux tourne **dans l'onglet de l'étudiant**, grâce à l'émulateur
+[v86](https://github.com/copy/v86). Il n'y a donc ni serveur à louer, ni conteneur par étudiant. Un petit
+relais [Cloudflare Workers](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+transmet les écrans à l'enseignant et conserve le journal des touches.
+
+Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie pas.
+
+| Prise en main | Vérification d'un TP noté |
+|---|---|
+| ![prise en main](docs/prise-en-main.png) | ![vérification](docs/verification.png) |
+
+## Ce que voit l'enseignant
+
+- L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
+- **Démarrer un TP noté** : chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de
+  collage, de déconnexion ou de touches envoyées en décalage.
+- **Vérifier** : son navigateur rejoue les touches de l'étudiant dans la même machine Linux, puis
+  compare les commandes et les fichiers. Le résultat à noter est celui de cette relecture.
+
+## Ce que la vérification garantit, et ce qu'elle ne garantit pas
+
+L'étudiant contrôle son navigateur : il peut modifier son écran, sa liste de commandes ou ses fichiers.
+Il ne peut pas modifier ce que le relais a déjà reçu, et une touche non transmise n'existe pas dans la
+relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
+
+- Un écart est un **signal à examiner**, pas une preuve. Une commande qui dépend de l'heure (`date`),
+  d'un vrai hasard ou de la vitesse de la machine peut donner un autre résultat à la relecture.
+- Essai de fausse alerte : un même TP honnête (347 touches, 10 commandes, avec vi, Python, git et Ctrl+C)
+  rejoué 14 fois a donné 14 fois les mêmes fichiers et commandes. C'est un seul TP, court, sur une machine.
+- Si l'étudiant recharge sa page, sa machine est reconstruite de la même façon, en rejouant ses touches.
+- L'étudiant peut toujours recopier à la main une réponse trouvée ailleurs, ou faire envoyer par un
+  programme des touches qui imitent une frappe. Une surveillance en salle reste nécessaire.
+- Deux étudiants ne sont pas identifiés par un compte : ils donnent leur nom. Un nom inventé reste possible.
+- Le lien de l'enseignant est lié au navigateur qui a créé la classe (cookie de 30 jours).
+
+## Essayer en local
+
+Node.js 22 ou plus récent.
+
+```bash
+npm ci
+npm run build                    # assemble l'image Linux (environ 45 Mo) dans public/
+cp .dev.vars.example .dev.vars   # puis changer CREATE_CODE (12 caractères au moins)
+npm run dev                      # http://localhost:8787
+npm test                         # règles du journal
+npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
+```
+
+## Mettre en ligne
+
+Il faut un compte Cloudflare gratuit, puis :
+
+```bash
+npx wrangler login
+npm run build
+npx wrangler deploy
+npx wrangler secret put CREATE_CODE   # le code que les enseignants saisissent pour créer une classe
+```
+
+L'adresse obtenue (`https://eduterm-edge.<compte>.workers.dev`) est fixe. Pas encore essayé en ligne.
+
+**Ne pas reconstruire l'image entre un TP noté et sa vérification** : la relecture exige exactement la
+même image, et chaque construction en produit une nouvelle.
+
+## Limites
+
+- Linux 32 bits (Alpine) avec bash, git, Python 3 et vi. Ni `man`, ni `nano`, ni `gcc`, ni réseau.
+- Les calculs sont lents : une boucle bash de 100 000 tours a pris 28 s lors de l'essai.
+- Environ 45 Mo à télécharger au premier chargement ; l'onglet utilise 256 Mo de mémoire pour Linux.
+- Quota gratuit de Cloudflare : 100 000 requêtes par jour, 20 messages WebSocket reçus comptant pour une.
+  À un message par seconde, 40 étudiants pendant 2 h font 288 000 messages, soit 14 400 requêtes.
+  C'est un calcul, pas une mesure.
+- Pas encore essayé : une classe entière, un TP de 2 h, Firefox et Safari, les ordinateurs des étudiants.
+
+## Licences
+
+v86 (BSD-2-Clause) et xterm.js (MIT). L'image contient Linux, bash, git et BusyBox (GPL-2.0 ou GPL-3.0) :
+les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`.

@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  Tracker, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, reached, validEvents, validFiles, validRecords, Resync, pauseBefore,
+} from "../public/js/journal.js";
+
+const b64 = (s) => Buffer.from(s).toString("base64");
+const osc = (n, code, cwd, cmd) => `\x1b]6973;${n};${code};${b64(cwd)};${b64(cmd)}\x07`;
+const feed = (tracker, text) => { for (const b of Buffer.from(text)) tracker.push(b); };
+
+test("le suivi extrait les commandes et remet le compteur d'octets à zéro", () => {
+  const seen = [];
+  const t = new Tracker((r) => seen.push(r));
+  feed(t, `abc${osc(3, 1, "/home/étu", "ls 'é'")}$ `);
+  assert.deepEqual(seen, [{ n: 3, code: 1, cwd: "/home/étu", cmd: "ls 'é'" }]);
+  assert.deepEqual(t.position, { marks: 1, bytes: 2 });
+});
+
+test("les couleurs et les séquences étrangères ne créent pas de repère", () => {
+  const t = new Tracker(() => assert.fail("aucune commande attendue"));
+  feed(t, "\x1b[1;32mok\x1b[0m\x1b]0;titre\x07\x1b]6973;1;0;***;***\x07");
+  assert.equal(t.marks, 0);
+});
+
+test("une séquence interrompue par une autre est ignorée", () => {
+  const seen = [];
+  const t = new Tracker((r) => seen.push(r.cmd));
+  feed(t, `\x1b]6973;1;0${osc(2, 0, "/", "pwd")}`);
+  assert.deepEqual(seen, ["pwd"]);
+});
+
+test("un repère compare d'abord les commandes, puis les octets", () => {
+  assert.equal(reached({ marks: 2, bytes: 0 }, { marks: 1, bytes: 900 }), true);
+  assert.equal(reached({ marks: 1, bytes: 899 }, { marks: 1, bytes: 900 }), false);
+  assert.equal(reached({ marks: 0, bytes: 9999 }, { marks: 1, bytes: 0 }), false);
+});
+
+test("Entrée à vide ne compte pas comme une commande", () => {
+  assert.equal(isNewCommand(null, { n: 0 }), false);
+  assert.equal(isNewCommand({ n: 4 }, { n: 4 }), false);
+  assert.equal(isNewCommand({ n: 4 }, { n: 5 }), true);
+});
+
+test("collage : un bloc de texte alerte, pas la frappe ni les touches spéciales", () => {
+  assert.equal(isPaste("a"), false);
+  assert.equal(isPaste("\x1b[1;5C\x1b[1;5C\x1b[1;5C"), false);
+  assert.equal(isPaste("cat /etc/passwd\r"), true);
+});
+
+test("le journal reçu est contrôlé", () => {
+  assert.equal(validEvents([[0, 12, 5, 3, "l"]]), true);
+  assert.equal(validEvents([[0, 12, 5, 3, null, 7]]), true);
+  for (const bad of [[], "x", [[0, 1, 2, 3]], [[-1, 0, 0, 0, "a"]], [[0, 0, 0, 0, ""]], [[0, 0, 0, 0, null]], [[0, 0, 0, 0, "a", 1]]])
+    assert.equal(validEvents(bad), false, JSON.stringify(bad));
+  assert.equal(validFiles([["a", "644", "x"]]), true);
+  assert.equal(validFiles([["a", 644, "x"]]), false);
+});
+
+test("l'empreinte se lit même avec des espaces dans les noms", () => {
+  assert.deepEqual(parseFingerprint(`644 abc ${b64("./mon fichier")}\r\n`), [["./mon fichier", "644", "abc"]]);
+});
+
+test("la comparaison nomme chaque fichier en cause", () => {
+  assert.deepEqual(
+    compareFiles([["a", "644", "1"], ["b", "644", "2"], ["c", "644", "3"]], [["a", "644", "1"], ["b", "600", "2"], ["d", "644", "4"]]),
+    [
+      { path: "b", kind: "contenu ou droits différents" },
+      { path: "c", kind: "absent de la relecture" },
+      { path: "d", kind: "non déclaré" },
+    ],
+  );
+});
+
+test("la comparaison des commandes donne la première divergence", () => {
+  const ls = { cmd: "ls", code: 0 };
+  assert.equal(compareCommands([ls], [ls]), null);
+  assert.deepEqual(compareCommands([ls, { cmd: "id", code: 0 }], [ls]), { index: 1, declared: { cmd: "id", code: 0 }, replayed: null });
+  assert.equal(compareCommands([{ cmd: "ls", code: 1 }], [ls]).index, 0);
+});
+
+test("les listes de commandes reçues sont bornées", () => {
+  const ok = { n: 1, code: 0, cwd: "/", cmd: "ls" };
+  assert.ok(validRecords([ok]));
+  assert.ok(!validRecords([]));
+  assert.ok(!validRecords([null]));
+  assert.ok(!validRecords([{ ...ok, cmd: "x".repeat(4001) }]));
+  assert.ok(!validRecords(Array(101).fill(ok)));
+});
+
+test("après une divergence, la relecture attend le repère recalé", () => {
+  const sync = new Resync();
+  assert.ok(!sync.reached({ marks: 3, bytes: 10 }, { marks: 5, bytes: 10 }));
+  sync.miss({ marks: 3, bytes: 10 }, { marks: 5, bytes: 14 });
+  assert.ok(sync.reached({ marks: 3, bytes: 11 }, { marks: 5, bytes: 15 }));
+  assert.ok(!sync.reached({ marks: 3, bytes: 11 }, { marks: 6, bytes: 2 }));
+  assert.ok(sync.reached({ marks: 4, bytes: 2 }, { marks: 6, bytes: 2 }));
+  assert.ok(sync.reached({ marks: 7, bytes: 0 }, { marks: 7, bytes: 0 })); // retard rattrapé
+  assert.ok(!sync.reached({ marks: 7, bytes: 0 }, { marks: 8, bytes: 0 }));
+});
+
+test("Ctrl+C et la touche qui suit Échap gardent leur délai", () => {
+  const before = [0, 0, 1000, 0, "a"];
+  assert.equal(pauseBefore([0, 5, 1500, 100, "b"], before), 0);
+  assert.equal(pauseBefore([0, 5, 1500, 100, "\x03"], before), 480);
+  assert.equal(pauseBefore([0, 5, 90_000, 0, "\x03"], before), 1200);
+  assert.equal(pauseBefore([0, 5, 1100, 0, ":"], [0, 0, 1000, 0, "\x1b"]), 100);
+});

@@ -1,0 +1,195 @@
+import { Machine, loadImage } from "./machine.js";
+import { $, connect, showState, terminal } from "./ui.js";
+
+const room = new URLSearchParams(location.search).get("c") ?? "";
+const SCREEN_MAX = 64 * 1024;
+const KEYS_EVERY = 2000; // un envoi groupé ménage le quota gratuit du relais
+const term = terminal($("term"), 15);
+
+let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
+let pending = [];
+let screen = new Uint8Array();
+let watched = false;
+let lastScreen = 0;
+
+const notice = (text) => {
+  $("notice").hidden = !text;
+  $("notice").textContent = text;
+};
+const elapsed = (s) => Math.max(0, Math.round(performance.now() - s.origin));
+
+const link = connect(`/api/rooms/${room}/ws/student`, {
+  onState(state) {
+    showState(state);
+    if (state === "remplacée") {
+      if (session) session.locked = true;
+      notice("Ton terminal est ouvert dans une autre page. Recharge celle-ci pour le reprendre ici.");
+    }
+  },
+  onText(message) {
+    if (message.t === "hello") return hello(message);
+    if (message.t === "sync") return sendScreen(true);
+    if (message.t === "watch") return void (watched = message.on);
+    if (message.t === "control") return void ($("control").hidden = !message.on);
+    if (message.t === "finish") return submit();
+    if (!session || message.run !== session.run) return;
+    if (message.t === "tkey") input(message.data, message.id);
+    else if (message.t === "ack") session.batches = session.batches.filter((b) => b.seq >= message.next);
+    else if (message.t === "resend") sendBatches();
+    else if (message.t === "submitted") finished();
+  },
+});
+
+async function hello(message) {
+  $("title").textContent = message.title;
+  $("name").textContent = message.name;
+  $("mode").hidden = !message.graded;
+  $("submit").hidden = !message.graded || message.submitted;
+  $("control").hidden = !message.control;
+  if (session?.run === message.run) {
+    session.batches = session.batches.filter((b) => b.seq >= message.next);
+    session.known = message.commands;
+    sendBatches();
+    if (session.ready) sendCommands(session);
+    sendScreen(true);
+    if (message.closing && !message.submitted) submit();
+    return;
+  }
+  const old = session;
+  const s = {
+    run: message.run,
+    origin: performance.now() - (message.now - message.start),
+    next: message.next,
+    known: message.commands,
+    events: [],
+    batches: [],
+    queued: [],
+    ready: false,
+    locked: message.submitted,
+  };
+  session = s;
+  pending = [];
+  screen = new Uint8Array();
+  term.reset();
+  await old?.machine?.destroy();
+  try {
+    notice("Chargement de Linux…");
+    await loadImage((p) => session === s && !s.ready && notice(`Chargement de Linux : ${Math.round(p * 100)} %`));
+    if (session !== s) return;
+    s.machine = new Machine({
+      onOutput: (bytes) => session === s && output(bytes),
+      onCommand: () => s.ready && sendCommands(s),
+    });
+    await s.machine.start(message.start);
+    if (message.events.length) {
+      notice("Reprise de ton travail…");
+      await s.machine.replay(message.events, {
+        onProgress: (p) => notice(`Reprise de ton travail : ${Math.round(p * 100)} %`),
+      });
+    }
+  } catch (error) {
+    if (session === s) notice(`Linux n'a pas démarré : ${error.message}. Recharge la page.`);
+    return;
+  }
+  if (session !== s) return;
+  s.ready = true;
+  sendCommands(s);
+  if (s.locked) return finished();
+  notice(message.graded ? "TP noté : la machine est neuve et tes touches sont enregistrées." : "");
+  for (const [text, teacher] of s.queued.splice(0)) input(text, teacher);
+  term.focus();
+  if (message.closing) submit();
+}
+
+function output(bytes) {
+  term.write(bytes);
+  const joined = new Uint8Array(screen.length + bytes.length);
+  joined.set(screen);
+  joined.set(bytes, screen.length);
+  screen = joined.slice(-SCREEN_MAX);
+  pending.push(bytes);
+}
+
+function sendScreen(full = false) {
+  const size = pending.reduce((n, p) => n + p.length, 0);
+  if (!full && size === 0) return;
+  const whole = full || size > SCREEN_MAX;
+  const parts = whole ? [screen] : pending;
+  const frame = new Uint8Array(1 + parts.reduce((n, p) => n + p.length, 0));
+  frame[0] = whole ? 1 : 0;
+  let at = 1;
+  for (const p of parts) {
+    frame.set(p, at);
+    at += p.length;
+  }
+  if (link.send(frame)) pending = [];
+  lastScreen = performance.now();
+}
+
+function input(text, teacher = null) {
+  const s = session;
+  if (!s || s.locked) return;
+  if (!s.ready) return void (teacher !== null && s.queued.push([text, teacher]));
+  const { marks, bytes, wait } = s.machine.position;
+  s.events.push([marks, bytes, elapsed(s), wait, ...(teacher === null ? [text] : [null, teacher])]);
+  s.machine.send(text);
+}
+
+function flushKeys() {
+  const s = session;
+  if (!s?.events.length) return;
+  while (s.events.length) {
+    const batch = { seq: s.next, events: s.events.splice(0, 400) };
+    s.next += 1;
+    s.batches.push(batch);
+    link.send({ t: "keys", run: s.run, ...batch });
+  }
+}
+
+function sendBatches() {
+  for (const batch of session?.batches ?? []) link.send({ t: "keys", run: session.run, ...batch });
+}
+
+// Le relais annonce combien de commandes il connaît : on lui envoie toujours la suite.
+function sendCommands(s) {
+  if (session !== s) return;
+  while (s.known < s.machine.commands.length) {
+    const records = s.machine.commands.slice(s.known, s.known + 100);
+    if (!link.send({ t: "cmds", run: s.run, from: s.known, records })) return;
+    s.known += records.length;
+  }
+}
+
+async function submit() {
+  const s = session;
+  if (!s?.ready || s.locked) return;
+  s.locked = true;
+  $("submit").hidden = true;
+  notice("Remise du TP…");
+  const final = s.machine.position;
+  flushKeys();
+  const files = await s.machine.fingerprint();
+  // Le relais n'accepte la remise qu'une fois toutes les touches reçues.
+  while (session === s && !s.done) {
+    if (s.batches.length === 0) link.send({ t: "submit", run: s.run, files, final, next: s.next });
+    await new Promise((r) => setTimeout(r, 1000));
+    if (!s.done && s.batches.length) sendBatches();
+  }
+}
+
+function finished() {
+  session.done = true;
+  session.locked = true;
+  $("submit").hidden = true;
+  sendScreen(true);
+  notice("TP remis. Ton travail est enregistré, tu peux fermer cette page.");
+}
+
+term.onData((text) => input(text));
+$("submit").addEventListener("click", () => {
+  if (confirm("Rendre le TP ? Tu ne pourras plus rien modifier.")) submit();
+});
+setInterval(flushKeys, KEYS_EVERY);
+setInterval(() => {
+  if (performance.now() - lastScreen >= (watched ? 100 : 1000)) sendScreen();
+}, 100);

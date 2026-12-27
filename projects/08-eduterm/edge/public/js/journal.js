@@ -1,0 +1,186 @@
+// Règles communes au navigateur, au relais et aux tests. Aucun accès au DOM ni au réseau.
+//
+// Un « repère » {marks, bytes} dit où en était l'affichage quand une touche a été envoyée :
+// `marks` compte les commandes terminées, `bytes` les octets affichés depuis la dernière. La
+// relecture attend le même repère avant d'envoyer la même touche. Sans cela, une touche rejouée
+// trop tôt tomberait dans un autre programme que celui visé par l'étudiant.
+
+const ESC = 0x1b;
+const BEL = 0x07;
+const PREFIX = "]6973;";
+const MAX_OSC = 16_384;
+
+const decode64 = (text) =>
+  new TextDecoder().decode(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+
+export class Tracker {
+  marks = 0;
+  bytes = 0;
+  #osc = null;
+
+  constructor(onCommand = () => {}) {
+    this.onCommand = onCommand;
+  }
+
+  get position() {
+    return { marks: this.marks, bytes: this.bytes };
+  }
+
+  push(byte) {
+    this.bytes += 1;
+    if (byte === ESC) {
+      this.#osc = "";
+      return;
+    }
+    if (this.#osc === null) return;
+    if (byte === BEL) {
+      const osc = this.#osc;
+      this.#osc = null;
+      if (osc.startsWith(PREFIX)) this.#command(osc.slice(PREFIX.length));
+      return;
+    }
+    this.#osc += String.fromCharCode(byte);
+    const expected = PREFIX.slice(0, this.#osc.length);
+    if (this.#osc.slice(0, PREFIX.length) !== expected || this.#osc.length > MAX_OSC) this.#osc = null;
+  }
+
+  #command(body) {
+    const [n, code, cwd, cmd] = body.split(";");
+    let record;
+    try {
+      record = { n: Number(n), code: Number(code), cwd: decode64(cwd).slice(0, 1000), cmd: decode64(cmd).slice(0, 4000) };
+    } catch {
+      return; // séquence illisible : ni commande ni repère
+    }
+    this.marks += 1;
+    this.bytes = 0;
+    this.onCommand(record);
+  }
+}
+
+export const reached = (now, target) =>
+  now.marks > target.marks || (now.marks === target.marks && now.bytes >= target.bytes);
+
+/**
+ * Recale les repères après une divergence. Une commande cachée décale tous les repères suivants :
+ * sans recalage, chaque touche restante attendrait son délai maximal et la relecture n'en finirait pas.
+ */
+export class Resync {
+  #marks = 0;
+  #bytes = 0;
+  #at = -1;
+
+  target({ marks, bytes }) {
+    return { marks: marks - this.#marks, bytes: marks === this.#at ? bytes - this.#bytes : bytes };
+  }
+
+  reached(now, target) {
+    if (reached(now, target)) {
+      this.#marks = this.#bytes = 0; // simple retard, rattrapé depuis
+      this.#at = -1;
+      return true;
+    }
+    return reached(now, this.target(target));
+  }
+
+  miss(now, target) {
+    this.#marks = target.marks - now.marks;
+    this.#bytes = target.bytes - now.bytes;
+    this.#at = target.marks;
+  }
+}
+
+/**
+ * Pause à respecter avant de rejouer une touche, une fois l'affichage retrouvé. Certaines touches
+ * dépendent du temps et pas de l'affichage : Ctrl+C envoyé avant que le programme ne démarre est
+ * perdu, et une touche collée derrière Échap est lue comme une flèche ou une touche de fonction.
+ */
+export function pauseBefore(event, previous) {
+  const idle = Math.max(0, event[2] - (previous?.[2] ?? 0) - event[3]);
+  if (/[\x03\x04\x1a\x1c]/.test(event[4])) return Math.min(idle, 1000) * 1.2;
+  return previous?.[4] === "\x1b" ? Math.min(idle, 200) : 0;
+}
+
+/** L'invite réaffichée sans nouvelle commande (Entrée à vide) répète le même numéro d'historique. */
+export const isNewCommand = (previous, record) => record.n > 0 && record.n !== previous?.n;
+
+/** Une frappe produit un ou deux caractères ; un bloc de texte vient d'un collage ou d'un script. */
+export function isPaste(data) {
+  if (data.startsWith("\x1b") && !data.startsWith("\x1b[200~")) return false;
+  return [...data].length >= 12;
+}
+
+const isInt = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+
+/**
+ * Événement : [marks, bytes, ms, attente, texte], ou […, null, id] pour une frappe de l'enseignant.
+ * `ms` part du début de la séance ; `attente` est le temps pris par l'affichage après la touche
+ * précédente, donc la durée utile à la relecture (le temps de réflexion n'en fait pas partie).
+ */
+export function validEvents(events) {
+  if (!Array.isArray(events) || events.length === 0 || events.length > 500) return false;
+  return events.every((e) => {
+    if (!Array.isArray(e) || !isInt(e[0], 1e7) || !isInt(e[1], 1e12) || !isInt(e[2], 1e9) || !isInt(e[3], 1e9)) return false;
+    if (e[4] === null) return e.length === 6 && isInt(e[5], 1e9);
+    return e.length === 5 && typeof e[4] === "string" && e[4].length > 0 && e[4].length <= 20_000;
+  });
+}
+
+export function validRecords(records) {
+  return (
+    Array.isArray(records) &&
+    records.length > 0 &&
+    records.length <= 100 &&
+    records.every(
+      (r) =>
+        r && isInt(r.n, 1e9) && isInt(r.code, 255) &&
+        typeof r.cwd === "string" && r.cwd.length <= 1000 &&
+        typeof r.cmd === "string" && r.cmd.length <= 4000,
+    )
+  );
+}
+
+export function validFiles(files) {
+  return (
+    Array.isArray(files) &&
+    files.length <= 5000 &&
+    files.every(
+      (f) =>
+        Array.isArray(f) && f.length === 3 && f.every((v) => typeof v === "string" && v.length <= 4096),
+    )
+  );
+}
+
+/** Sortie de guest/fingerprint.sh -> [[chemin, mode, empreinte], …]. */
+export function parseFingerprint(text) {
+  return text
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [mode, hash, path] = line.trim().split(" ");
+      return [decode64(path), mode, hash];
+    });
+}
+
+export function compareFiles(declared, replayed) {
+  const a = new Map(declared.map(([p, ...rest]) => [p, rest.join(" ")]));
+  const b = new Map(replayed.map(([p, ...rest]) => [p, rest.join(" ")]));
+  const differences = [];
+  for (const [path, value] of a) {
+    if (!b.has(path)) differences.push({ path, kind: "absent de la relecture" });
+    else if (b.get(path) !== value) differences.push({ path, kind: "contenu ou droits différents" });
+  }
+  for (const path of b.keys()) if (!a.has(path)) differences.push({ path, kind: "non déclaré" });
+  return differences;
+}
+
+/** Première divergence entre la liste de commandes déclarée et celle obtenue par relecture. */
+export function compareCommands(declared, replayed) {
+  const length = Math.max(declared.length, replayed.length);
+  for (let i = 0; i < length; i += 1) {
+    const d = declared[i];
+    const r = replayed[i];
+    if (d?.cmd !== r?.cmd || d?.code !== r?.code) return { index: i, declared: d ?? null, replayed: r ?? null };
+  }
+  return null;
+}
