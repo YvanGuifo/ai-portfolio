@@ -25,7 +25,7 @@ Durée indicative : 45 à 60 minutes (première installation).
 ## 1. Créer un compte Oracle Cloud
 
 1. Aller sur <https://signup.cloud.oracle.com/>.
-2. Choisir le **Home Region** `France South (Paris)` — `eu-paris-1`.
+2. Choisir le **Home Region** Paris (`eu-paris-1`).
    Le datacenter de Paris minimise la latence depuis la France et facilite la
    conformité RGPD (données hébergées en UE).
 3. Remplir le formulaire. Une carte bancaire est demandée pour vérification
@@ -59,11 +59,12 @@ Durée indicative : 45 à 60 minutes (première installation).
    | Shape | **VM.Standard.A1.Flex** |
    | OCPU | **2** |
    | Memory | **12 GB** |
-   | Boot volume | **200 GB** (cocher « Specify a custom boot volume size ») |
+   | Boot volume | par défaut |
 
-4. **Networking** : accepter le VCN et sous-réseau publics créés par défaut.
-5. **Add SSH keys** : coller votre clé publique (`cat ~/.ssh/id_ed25519.pub`)
-   ou laisser OCI en générer une (la télécharger immédiatement).
+4. **Networking** : « Create new virtual cloud network », « Create new **public** subnet », et cocher
+   l'adresse IPv4 publique.
+5. **Add SSH keys** : « Generate a key pair », puis télécharger la clé **privée** (proposée une seule
+   fois).
 6. **Create**.
 
 ### 2.2 Via la CLI OCI (alternatif)
@@ -90,111 +91,62 @@ oci compute instance launch \
 
 ---
 
-## 3. Ouvrir les ports (Security List)
+## 3. Ouvrir les ports
 
-Par défaut, seul le port 22 (SSH) est ouvert. Il faut ajouter les ports 80
-(HTTP) et 443 (HTTPS) pour Caddy.
+Oracle bloque par défaut les ports du site web. Dans la console : page de l'instance → lien du
+**sous-réseau** → **Security List** par défaut → **Add Ingress Rules**, puis deux règles :
 
-1. Console OCI → **Networking** → **Virtual Cloud Networks** → cliquer sur le
-   VCN → **Security Lists** → **Default Security List**.
-2. **Add Ingress Rules** :
+| Source CIDR | Protocol | Destination port |
+|---|---|---|
+| `0.0.0.0/0` | TCP | 80 |
+| `0.0.0.0/0` | TCP | 443 |
 
-   | Source CIDR | Protocol | Dest. Port | Description |
-   |---|---|---|---|
-   | `0.0.0.0/0` | TCP | 80 | HTTP (redirection HTTPS) |
-   | `0.0.0.0/0` | TCP | 443 | HTTPS (EduTerm) |
-
-3. **Firewall iptables sur la VM** — Ubuntu sur OCI utilise `iptables` en plus
-   de la Security List. Ouvrir les mêmes ports :
-
-```bash
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
-sudo netfilter-persistent save
-```
+Aucune règle `iptables` n'est à ajouter sur la VM : Docker redirige les ports qu'il publie avant la
+chaîne `INPUT` (vérifié avec une chaîne `INPUT` bloquée).
 
 ---
 
-## 4. Configurer le DNS
+## 4. Réserver l'adresse DuckDNS
 
-Créer un enregistrement DNS **A** pointant vers l'adresse IP publique de la VM.
+1. Ouvrir <https://www.duckdns.org> et se connecter avec l'un des comptes proposés.
+2. Créer un sous-domaine, par exemple `mon-ecole-tp`.
+3. Dans **current ip**, coller l'adresse IP publique de la VM, puis **update ip**.
 
-```
-tp.mon-ecole.fr.  300  IN  A  <IP_PUBLIQUE>
-```
-
-L'IP publique est affichée dans la console OCI, section « Instance Details ».
-Elle est **stable** (ne change pas au redémarrage) tant que l'instance existe.
-
-> **Alternative sans nom de domaine** : utiliser un service DNS dynamique
-> gratuit (ex. DuckDNS, No-IP) pour les tests. Caddy obtient automatiquement
-> un certificat Let's Encrypt pour tout domaine valide.
+Le site aura l'adresse `https://mon-ecole-tp.duckdns.org`. Avec un nom de domaine à soi, créer
+plutôt un enregistrement DNS **A** vers la même adresse IP.
 
 ---
 
-## 5. Installer Docker (ARM)
+## 5. Installer EduTerm
 
-Docker fournit des paquets officiels pour `aarch64` (ARM 64 bits).
+Depuis le Terminal de son ordinateur, avec la clé privée téléchargée au § 2 :
 
 ```bash
-ssh ubuntu@<IP_PUBLIQUE>
-
-# Mise à jour système
-sudo apt-get update && sudo apt-get upgrade -y
-
-# Installation Docker (méthode officielle)
-# Source : https://docs.docker.com/engine/install/ubuntu/
-curl -fsSL https://get.docker.com | sudo sh
-
-# Ajouter l'utilisateur au groupe docker
-sudo usermod -aG docker ubuntu
-newgrp docker
-
-# Vérifier
-docker version
-docker compose version
+chmod 600 ~/Downloads/ssh-key-*.key
+ssh -i ~/Downloads/ssh-key-*.key ubuntu@<IP_PUBLIQUE>
 ```
+
+Puis, sur la VM :
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/YvanGuifo/ai-portfolio/main/projects/08-eduterm/deploy/deploy-server.sh
+bash deploy-server.sh mon-ecole-tp.duckdns.org
+```
+
+Le script vérifie l'adresse, installe Docker, génère la clé secrète, construit et démarre EduTerm,
+demande le mot de passe administrateur, puis attend le certificat HTTPS. Il est relançable : c'est
+aussi la commande de **mise à jour**.
 
 ---
 
-## 6. Déployer EduTerm
+## 6. Créer les comptes enseignants
 
-Les étapes sont identiques au [guide général](DEPLOYMENT.md), sections 2 à 4.
-L'image Docker est compatible ARM nativement (base `ubuntu:24.04` multi-arch).
+Se connecter avec le compte `admin`, puis bouton « Enseignants ». Avant le premier cours, mesurer ce
+que la VM supporte (depuis `~/ai-portfolio/projects/08-eduterm/deploy`) :
 
 ```bash
-# Cloner le dépôt
-git clone https://github.com/YvanGuifo/ai-portfolio.git
-cd ai-portfolio/projects/08-eduterm/deploy
-
-# Configurer
-cp env.example .env
-python3 -c "import secrets; print(secrets.token_urlsafe(48))"
-# Copier la clé affichée dans EDUTERM_SECRET_KEY
-
-DOCKER_GID=$(getent group docker | cut -d: -f3)
-echo "DOCKER_GID=$DOCKER_GID"
-# Reporter cette valeur dans .env
-
-nano .env
-# Modifier :
-#   EDUTERM_DOMAIN=tp.mon-ecole.fr    (votre domaine)
-#   EDUTERM_SECRET_KEY=<clé générée>
-#   DOCKER_GID=<GID affiché>
-chmod 600 .env
-
-# Construire et démarrer
-docker compose --profile build build
-docker compose up -d
-docker compose ps    # eduterm=healthy, caddy=running
-
-# Créer les comptes
-docker compose exec eduterm eduterm create-admin admin --name "Administrateur"
-docker compose exec eduterm eduterm create-teacher yguifo --name "Dr Yvan GUIFO"
+sudo docker compose exec eduterm eduterm load-test --max 45
 ```
-
-Ouvrir `https://tp.mon-ecole.fr` dans un navigateur. Se connecter, créer une
-classe, importer les étudiants.
 
 ---
 
@@ -234,42 +186,26 @@ prévoir un autre hébergement pour un usage durable.
 
 ### 7.4 Sauvegardes
 
-Le volume de boot de 200 Go autorise les sauvegardes locales. Pour une
-sauvegarde externe, OCI propose 10 Go de stockage objet gratuit :
+À lancer hors séance **depuis son ordinateur**, pour que la copie survive à la perte de la VM :
 
 ```bash
-# Sauvegarde locale (voir guide général, section 8)
-docker run --rm -v eduterm_eduterm-data:/d -v $PWD:/b ubuntu \
-  tar czf /b/eduterm-$(date +%F).tgz -C /d .
-
-# Optionnel : copier vers OCI Object Storage (gratuit, 10 Go)
-oci os object put --bucket-name eduterm-backups \
-  --file eduterm-$(date +%F).tgz --name eduterm-$(date +%F).tgz
+ssh -i ~/Downloads/ssh-key-*.key ubuntu@<IP_PUBLIQUE> \
+  "sudo docker run --rm -v eduterm_eduterm-data:/d ubuntu:24.04 tar czf - -C /d ." > eduterm-$(date +%F).tgz
 ```
+
+La copie contient les comptes, les classes, l'historique et les enregistrements, donc des données
+personnelles : la conserver en lieu sûr. Elle ne contient pas les dossiers personnels des étudiants
+(volumes `eduterm-ws-…-home`).
 
 ---
 
-## 8. Résumé des étapes
-
-```
-1. Créer un compte Oracle Cloud (région Paris)
-2. Créer une VM Ampere A1 (2 OCPU, 12 Go, 200 Go, Ubuntu 24.04 ARM)
-3. Ouvrir les ports 80 et 443 (Security List + iptables)
-4. Configurer le DNS
-5. Installer Docker
-6. Cloner, configurer et démarrer EduTerm
-7. Créer les comptes enseignants
-```
-
----
-
-## 9. Dépannage spécifique Oracle Cloud
+## 8. Dépannage spécifique Oracle Cloud
 
 | Symptôme | Cause | Action |
 |---|---|---|
-| « Out of host capacity » à la création | Capacité ARM temporairement épuisée dans la région | Réessayer à un autre horaire ; tôt le matin fonctionne souvent |
-| Impossible d'accéder au site après déploiement | Ports non ouverts dans la Security List ou iptables | Vérifier les deux niveaux : Security List OCI **et** `sudo iptables -L -n` |
-| `docker compose build` échoue | Timeout réseau | Réessayer ; la bande passante Oracle est de 480 Mbps en Always Free |
+| « Out of host capacity » à la création | Capacité ARM temporairement épuisée dans la région | Attendre et réessayer, avec 2 OCPU et 12 Go au plus |
+| Impossible d'accéder au site après déploiement | Ports 80 et 443 non ouverts dans la Security List | Refaire le § 3, puis relancer le script |
+| `docker compose build` échoue | Timeout réseau | Relancer le script |
 | Instance arrêtée sans action de votre part | Récupération Oracle (inactivité > 7 j) | Redémarrer depuis la console OCI, ou recréer la VM depuis la sauvegarde (§ 7.3 et 7.4) |
 | Performances dégradées avec 30+ étudiants | Quotas par conteneur trop élevés | Réduire `EDUTERM_CONTAINER_MEMORY_MB` à 256, `_CPUS` à 0.25 |
 
