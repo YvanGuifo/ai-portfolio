@@ -202,15 +202,15 @@ async def teacher_events(ws: WebSocket, classroom_id: int) -> None:
             return
 
     await ws.accept()
-    q = state.broker.subscribe_events(classroom_id)
+    q = state.broker.subscribe_events(classroom_id, user.id)
     snapshot = [
         h.snapshot() for h in state.broker.hubs.values() if h.info.classroom_id == classroom_id
     ]
     await ws.send_text(json.dumps({"type": "snapshot", "hubs": snapshot}))
 
     async def forward() -> None:
-        while True:
-            await ws.send_text(json.dumps(await q.get()))
+        while (event := await q.get()) is not None:  # None : accès révoqué
+            await ws.send_text(json.dumps(event))
 
     async def drain() -> None:
         while True:
@@ -230,3 +230,5 @@ async def teacher_events(ws: WebSocket, classroom_id: int) -> None:
             with contextlib.suppress(asyncio.CancelledError, WebSocketDisconnect, Exception):
                 await t
         state.broker.unsubscribe_events(classroom_id, q)
+        with contextlib.suppress(Exception):
+            await ws.close()

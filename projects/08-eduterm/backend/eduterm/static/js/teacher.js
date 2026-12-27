@@ -1,4 +1,5 @@
 import { api, downloadText, fmtAgo, fmtTime, h, logout, me, toast } from "/static/js/api.js";
+import { passwordDialog } from "/static/js/account.js";
 import { createTerminal, replayCast, TermSocket } from "/static/js/term.js";
 
 const user = await me();
@@ -8,7 +9,9 @@ if (user.role === "student") location.replace("/student");
 const $ = (id) => document.getElementById(id);
 $("who").textContent = user.display_name;
 $("logout").onclick = logout;
-if (user.role === "admin") $("new-teacher").classList.remove("hidden");
+$("password").onclick = passwordDialog;
+const isAdmin = user.role === "admin";
+$("show-teachers").classList.toggle("hidden", !isAdmin);
 
 const IDLE_SECONDS = 300; // au-delà : point orange « inactif »
 const STRUGGLE_THRESHOLD = 3; // échecs consécutifs avant le signal « en difficulté »
@@ -32,15 +35,17 @@ async function loadClassrooms(selectId) {
     ...classes.map((c) =>
       h("li", {}, h("button", {
         class: c.id === Number(selectId ?? state.classroomId) ? "active" : "",
+        "data-id": c.id,
         onclick: () => openClassroom(c),
         title: c.image,
-      }, c.name)),
+      }, c.name, isAdmin && h("small", { class: "muted" }, c.teacher_name))),
     ),
   );
   const target =
     classes.find((c) => c.id === Number(selectId ?? localStorage.getItem("eduterm.t.class"))) ??
     classes[0];
   if (target) openClassroom(target);
+  else if (isAdmin) showTeachers();
 }
 
 $("new-class").addEventListener("submit", async (ev) => {
@@ -74,9 +79,10 @@ async function openClassroom(c) {
   localStorage.setItem("eduterm.t.class", c.id);
   $("classname").textContent = `${c.name} · ${c.image}`;
   $("empty").classList.add("hidden");
+  $("teachers").classList.add("hidden");
   $("classroom").classList.remove("hidden");
   for (const b of $("classes").querySelectorAll("button")) {
-    b.classList.toggle("active", b.textContent === c.name);
+    b.classList.toggle("active", b.dataset.id === String(c.id));
   }
   loadInvite().catch((e) => toast(e.message));
   await refreshStudents();
@@ -399,21 +405,78 @@ $("delete-class").onclick = async () => {
   $("empty").classList.remove("hidden");
   loadClassrooms();
 };
+async function resetPassword(r) {
+  if (!confirm(`Générer un nouveau mot de passe pour ${r.student.display_name} ?`)) return;
+  try {
+    const c = await api(`/api/classrooms/${state.classroomId}/students/${r.student.id}/reset-password`, { method: "POST" });
+    alert(`Nouveau mot de passe de ${c.username} : ${c.password}`);
+  } catch (e) { toast(e.message, 8000); }
+}
+
+// ------------------------------------------------- enseignants (administrateur)
+async function showTeachers() {
+  closeClassroom();
+  state.classroomId = null;
+  $("classname").textContent = "";
+  $("events-state").textContent = "…";
+  $("events-state").className = "badge";
+  for (const b of $("classes").querySelectorAll("button")) b.classList.remove("active");
+  for (const id of ["empty", "classroom", "teacher-credentials"]) $(id).classList.add("hidden");
+  $("teachers").classList.remove("hidden");
+  await loadTeachers();
+}
+$("show-teachers").onclick = showTeachers;
+
+async function loadTeachers() {
+  let rows;
+  try { rows = await api("/api/admin/teachers"); } catch (e) { return toast(e.message); }
+  $("no-teachers").classList.toggle("hidden", rows.length > 0);
+  $("teacher-rows").replaceChildren(...rows.map((t) => h("tr", {},
+    h("td", {}, t.display_name), h("td", { class: "code" }, t.username),
+    h("td", {}, t.classrooms), h("td", {}, t.students),
+    h("td", {}, h("span", { class: t.is_active ? "badge ok" : "badge err" }, t.is_active ? "actif" : "désactivé")),
+    h("td", {},
+      h("button", { class: "small", onclick: () => resetTeacherPassword(t) }, "Nouveau mot de passe"), " ",
+      h("button", { class: `small ${t.is_active ? "danger" : ""}`, onclick: () => setTeacherActive(t, !t.is_active) },
+        t.is_active ? "Désactiver" : "Réactiver")))));
+}
+
+function showTeacherCredentials(c) {
+  $("teacher-credentials-text").textContent =
+    `Adresse : ${location.origin}/login\nIdentifiant : ${c.username}\nMot de passe : ${c.password}`;
+  $("teacher-credentials").classList.remove("hidden");
+}
+$("teacher-credentials-copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("teacher-credentials-text").textContent);
+    toast("Accès copié.");
+  } catch { toast("Copie impossible : sélectionnez le texte à la main."); }
+};
+
 $("new-teacher").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = new FormData(ev.target);
   try {
-    const c = await api("/api/admin/teachers", { method: "POST",
-      body: { username: f.get("username"), display_name: f.get("display_name") } });
-    alert(`Compte créé : ${c.username}\nMot de passe initial : ${c.password}\n(à transmettre de façon sûre)`);
+    showTeacherCredentials(await api("/api/admin/teachers", { method: "POST",
+      body: { username: f.get("username").trim(), display_name: f.get("display_name").trim() } }));
     ev.target.reset();
+    await loadTeachers();
   } catch (e) { toast(e.message); }
 });
 
-async function resetPassword(r) {
-  if (!confirm(`Générer un nouveau mot de passe pour ${r.student.display_name} ?`)) return;
-  const c = await api(`/api/classrooms/${state.classroomId}/students/${r.student.id}/reset-password`, { method: "POST" });
-  alert(`Nouveau mot de passe de ${c.username} : ${c.password}`);
+async function resetTeacherPassword(t) {
+  if (!confirm(`Générer un nouveau mot de passe pour ${t.display_name} ? Ses sessions en cours seront fermées.`)) return;
+  try {
+    showTeacherCredentials(await api(`/api/admin/teachers/${t.id}/reset-password`, { method: "POST" }));
+  } catch (e) { toast(e.message); }
+}
+
+async function setTeacherActive(t, active) {
+  if (!active && !confirm(`Désactiver le compte de ${t.display_name} ? Ses classes seront conservées.`)) return;
+  try {
+    await api(`/api/admin/teachers/${t.id}`, { method: "PATCH", body: { is_active: active } });
+    await loadTeachers();
+  } catch (e) { toast(e.message); }
 }
 
 async function unenroll(r) {

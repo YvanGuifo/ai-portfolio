@@ -102,13 +102,17 @@ Documentation interactive complète : `https://<serveur>/api/docs` (OpenAPI).
 | GET | `/api/join/{token}` | porteur du lien |
 | POST | `/api/join/{token}/register` · `/api/join/{token}` | porteur du lien · étudiant connecté |
 | DELETE | `/api/classrooms/{id}/students/{sid}` | enseignant propriétaire |
-| POST | `/api/classrooms/{id}/students/{sid}/reset-password` | enseignant propriétaire |
+| POST | `/api/classrooms/{id}/students/{sid}/reset-password` | enseignant propriétaire ; administrateur seul si l'étudiant est aussi inscrit chez un autre enseignant |
 | GET | `/api/classrooms/{id}/commands.csv?pseudonymize=` · `/api/classrooms/{id}/audit` | enseignant propriétaire |
 | GET | `/api/workspaces/{wid}/commands` · `/sessions` · `/stats` | enseignant propriétaire |
 | POST | `/api/workspaces/{wid}/stop` · `/reset?wipe_home=` | enseignant propriétaire |
 | GET | `/api/sessions/{id}/cast` | enseignant propriétaire |
 | GET | `/api/me/classrooms` | étudiant |
-| POST/GET | `/api/admin/teachers` · `/api/admin/users` · `/api/admin/audit` | admin |
+| POST | `/api/auth/password` (changer son mot de passe) | tout compte connecté |
+| GET/POST | `/api/admin/teachers` | admin |
+| PATCH | `/api/admin/teachers/{id}` (activer, désactiver) | admin |
+| POST | `/api/admin/teachers/{id}/reset-password` | admin |
+| GET | `/api/admin/users` · `/api/admin/audit` | admin |
 | WS | `/ws/terminal/{classroom}` | étudiant inscrit |
 | WS | `/ws/watch/{workspace}` · `/ws/events/{classroom}` | enseignant propriétaire |
 

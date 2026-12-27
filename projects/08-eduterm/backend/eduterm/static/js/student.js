@@ -1,4 +1,5 @@
 import { api, logout, me } from "/static/js/api.js";
+import { passwordDialog } from "/static/js/account.js";
 import { createTerminal, TermSocket } from "/static/js/term.js";
 
 const user = await me();
@@ -7,6 +8,7 @@ if (user.role !== "student") location.replace("/teacher");
 
 document.getElementById("who").textContent = user.display_name;
 document.getElementById("logout").onclick = logout;
+document.getElementById("password").onclick = passwordDialog;
 
 const $ = (id) => document.getElementById(id);
 const host = $("term");

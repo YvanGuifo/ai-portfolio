@@ -96,6 +96,9 @@ def create_app(settings: Settings | None = None, start_reaper: bool = True) -> F
         )
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+        elif request.url.path.startswith("/static/"):
+            # Revalidation par ETag : pas d'ancien script avec une nouvelle page après mise à jour.
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     for r in (auth.router, admin.router, teacher.router, student.router, join.router, ws.router):

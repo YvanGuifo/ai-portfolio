@@ -67,10 +67,11 @@ async def me(user: UserDep):
 
 
 @router.post("/password", status_code=204)
-async def change_password(body: PasswordChangeIn, user: UserDep, db: DbDep):
+async def change_password(body: PasswordChangeIn, user: UserDep, db: DbDep, state: StateDep):
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mot de passe actuel incorrect")
     user.password_hash = hash_password(body.new_password)
     user.token_version += 1  # déconnecte les autres sessions
     await audit(db, user, "password_change", user.username)
     await db.commit()
+    state.broker.disconnect_user(user.id)

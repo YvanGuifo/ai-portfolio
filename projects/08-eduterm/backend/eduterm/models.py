@@ -61,6 +61,10 @@ class Classroom(Base):
         back_populates="classroom", cascade="all, delete-orphan"
     )
 
+    @property
+    def teacher_name(self) -> str:
+        return self.teacher.display_name  # relation à charger avant (pas de requête implicite)
+
 
 class Enrollment(Base):
     __tablename__ = "enrollments"

@@ -42,6 +42,20 @@ class CredentialOut(BaseModel):
     password: str | None  # None = compte déjà existant, mot de passe inchangé
 
 
+class TeacherOut(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    is_active: bool
+    created_at: datetime
+    classrooms: int
+    students: int  # étudiants distincts, toutes classes confondues
+
+
+class TeacherUpdateIn(BaseModel):
+    is_active: bool
+
+
 class ClassroomIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     image: str | None = Field(default=None, max_length=255, pattern=IMAGE_PATTERN)
@@ -53,6 +67,7 @@ class ClassroomOut(BaseModel):
     name: str
     image: str
     teacher_id: int
+    teacher_name: str
     created_at: datetime
 
 

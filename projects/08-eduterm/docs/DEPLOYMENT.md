@@ -63,6 +63,12 @@ Ouvrir `https://tp.mon-ecole.fr` : se connecter avec le compte enseignant, crée
 envoyer aux étudiants le lien d'inscription affiché (onglet « Gestion »). Autre possibilité : coller
 la liste des étudiants (`identifiant;Prénom Nom`) et distribuer le CSV d'identifiants.
 
+**Plusieurs enseignants.** Se connecter avec le compte administrateur, puis bouton « Enseignants » :
+créer un compte, transmettre l'accès affiché (une seule fois), donner un nouveau mot de passe ou
+désactiver un compte. Chaque enseignant ne voit que ses classes ; l'administrateur les voit toutes.
+Désactiver un compte ferme aussitôt ses connexions et conserve ses classes. Chacun change son mot
+de passe avec le bouton « Mot de passe ».
+
 > Essai local sans nom de domaine : définir `EDUTERM_DOMAIN=localhost` ; Caddy émet alors un
 > certificat local (avertissement du navigateur à accepter).
 
