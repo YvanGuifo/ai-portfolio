@@ -1,9 +1,10 @@
+import { isPaste } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
 import { $, connect, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
-const KEYS_EVERY = 2000; // un envoi groupé ménage le quota gratuit du relais
+const KEYS_EVERY = 8000; // chaque envoi écrit une ligne, et le quota gratuit est de 100 000 par jour
 const term = terminal($("term"), 15);
 
 let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
@@ -133,6 +134,7 @@ function input(text, teacher = null) {
   const { marks, bytes, wait } = s.machine.position;
   s.events.push([marks, bytes, elapsed(s), wait, ...(teacher === null ? [text] : [null, teacher])]);
   s.machine.send(text);
+  if (isPaste(text)) flushKeys(); // l'alerte de collage ne doit pas attendre
 }
 
 function flushKeys() {
@@ -190,6 +192,8 @@ $("submit").addEventListener("click", () => {
   if (confirm("Rendre le TP ? Tu ne pourras plus rien modifier.")) submit();
 });
 setInterval(flushKeys, KEYS_EVERY);
+addEventListener("pagehide", flushKeys);
+document.addEventListener("visibilitychange", () => document.hidden && flushKeys());
 setInterval(() => {
   if (performance.now() - lastScreen >= (watched ? 100 : 1000)) sendScreen();
 }, 100);

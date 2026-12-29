@@ -123,8 +123,7 @@ try {
     await type(page, "chmod 600 notes.txt; wc -l notes.txt");
     await waitScreen(page, "#term", "3 notes.txt");
   }
-  await alice.waitForTimeout(3000);
-  await alice.reload();
+  await alice.reload(); // les dernières touches partent à la fermeture de la page
   await ready(alice, "TP noté");
   await waitScreen(alice, "#term", "3 notes.txt");
   step("Alice recharge sa page : son travail est repris");

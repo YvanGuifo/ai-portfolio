@@ -38,7 +38,18 @@ export class Room extends DurableObject {
   }
 
   #run(student) {
-    return this.#one("SELECT * FROM runs WHERE student = ? ORDER BY run DESC LIMIT 1", student);
+    const run = this.#one("SELECT * FROM runs WHERE student = ? ORDER BY run DESC LIMIT 1", student);
+    // Déduit du journal : chaque ligne écrite ou lue compte dans le quota gratuit de Cloudflare.
+    return run && { ...run, next: this.#next("batches", "seq", student, run.run) };
+  }
+
+  /** Numéro suivant dans une table ordonnée par (student, run, numéro) : ne lit qu'une ligne. */
+  #next(table, column, student, run) {
+    return this.#one(
+      `SELECT coalesce(max(${column}), -1) + 1 AS n FROM ${table} WHERE student = ? AND run = ?`,
+      student,
+      run,
+    ).n;
   }
 
   // ------------------------------------------------------------- appels du relais
@@ -48,13 +59,15 @@ export class Room extends DurableObject {
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
-          closing INTEGER, submitted INTEGER, files TEXT, final TEXT, next INTEGER,
+          closing INTEGER, submitted INTEGER, files TEXT, final TEXT,
           PRIMARY KEY (student, run)) WITHOUT ROWID;
         CREATE TABLE batches (student INTEGER, run INTEGER, seq INTEGER, ts INTEGER, events TEXT,
           PRIMARY KEY (student, run, seq)) WITHOUT ROWID;
-        CREATE TABLE commands (id INTEGER PRIMARY KEY, student INTEGER, run INTEGER, ts INTEGER, record TEXT);
+        CREATE TABLE commands (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, record TEXT,
+          PRIMARY KEY (student, run, id)) WITHOUT ROWID;
         CREATE TABLE teacher_keys (id INTEGER PRIMARY KEY, student INTEGER, run INTEGER, data TEXT, used INTEGER);
-        CREATE TABLE alerts (id INTEGER PRIMARY KEY, student INTEGER, run INTEGER, ts INTEGER, kind TEXT, detail TEXT);
+        CREATE TABLE alerts (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, kind TEXT, detail TEXT,
+          PRIMARY KEY (student, run, id)) WITHOUT ROWID;
       `);
     });
     this.sql.exec("INSERT INTO room VALUES (?, ?, ?, 0, ?)", await hashToken(token), title, image, Date.now());
@@ -109,7 +122,7 @@ export class Room extends DurableObject {
   #newRun(student) {
     const previous = this.#run(student);
     this.sql.exec(
-      "INSERT INTO runs (student, run, start, graded, next) VALUES (?, ?, ?, ?, 0)",
+      "INSERT INTO runs (student, run, start, graded) VALUES (?, ?, ?, ?)",
       student,
       (previous?.run ?? 0) + 1,
       Date.now(),
@@ -165,7 +178,7 @@ export class Room extends DurableObject {
       submitted: Boolean(run.submitted),
       next: run.next,
       events: this.#events(id, run.run),
-      commands: this.#count(id, run.run),
+      commands: this.#next("commands", "id", id, run.run),
       control: this.#controlled(id),
     });
   }
@@ -216,9 +229,10 @@ export class Room extends DurableObject {
   #alert(student, run, kind, detail = "") {
     const ts = Date.now();
     this.sql.exec(
-      "INSERT INTO alerts (student, run, ts, kind, detail) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO alerts (student, run, id, ts, kind, detail) VALUES (?, ?, ?, ?, ?, ?)",
       student,
       run,
+      this.#next("alerts", "id", student, run),
       ts,
       kind,
       detail,
@@ -305,7 +319,6 @@ export class Room extends DurableObject {
       else this.#alert(id, run.run, "journal falsifié", "frappe attribuée à tort à l'enseignant");
     }
     this.sql.exec("INSERT INTO batches VALUES (?, ?, ?, ?, ?)", id, run.run, seq, now, JSON.stringify(stored));
-    this.sql.exec("UPDATE runs SET next = ? WHERE student = ? AND run = ?", seq + 1, id, run.run);
     this.#send(ws, { t: "ack", run: run.run, next: seq + 1 });
     if (!run.graded) return;
     for (const e of stored)
@@ -319,24 +332,21 @@ export class Room extends DurableObject {
   // de sa liste, et ce que le relais a déjà est ignoré.
   #commands(id, run, { from, records }) {
     if (!Number.isInteger(from) || !validRecords(records)) return;
-    const known = this.#count(id, run.run);
+    const known = this.#next("commands", "id", id, run.run);
     if (from > known) return;
     const ts = Date.now();
-    for (const { n, code, cwd, cmd } of records.slice(known - from)) {
+    for (const [i, { n, code, cwd, cmd }] of records.slice(known - from).entries()) {
       const record = { n, code, cwd, cmd };
       this.sql.exec(
-        "INSERT INTO commands (student, run, ts, record) VALUES (?, ?, ?, ?)",
+        "INSERT INTO commands (student, run, id, ts, record) VALUES (?, ?, ?, ?, ?)",
         id,
         run.run,
+        known + i,
         ts,
         JSON.stringify(record),
       );
       this.#toTeachers({ t: "cmd", s: id, ts, ...record });
     }
-  }
-
-  #count(id, run) {
-    return this.#one("SELECT COUNT(*) AS n FROM commands WHERE student = ? AND run = ?", id, run).n;
   }
 
   #submit(ws, id, run, { files, final, next }) {

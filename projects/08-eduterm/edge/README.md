@@ -28,7 +28,8 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
 - Un écart est un **signal à examiner**, pas une preuve. Une commande qui dépend de l'heure (`date`),
   d'un vrai hasard ou de la vitesse de la machine peut donner un autre résultat à la relecture.
 - Essai de fausse alerte : un même TP honnête (347 touches, 10 commandes, avec vi, Python, git et Ctrl+C)
-  rejoué 14 fois a donné 14 fois les mêmes fichiers et commandes. C'est un seul TP, court, sur une machine.
+  rejoué 14 fois a donné 14 fois les mêmes fichiers et commandes, comme une saisie automatique de 4 127
+  touches rejouée 2 fois. Ces essais ont eu lieu sur une seule machine, avec Chromium.
 - Si l'étudiant recharge sa page, sa machine est reconstruite de la même façon, en rejouant ses touches.
 - L'étudiant peut toujours recopier à la main une réponse trouvée ailleurs, ou faire envoyer par un
   programme des touches qui imitent une frappe. Une surveillance en salle reste nécessaire.
@@ -45,6 +46,7 @@ npm run build                    # assemble l'image Linux (environ 45 Mo) dans p
 cp .dev.vars.example .dev.vars   # puis changer CREATE_CODE (12 caractères au moins)
 npm run dev                      # http://localhost:8787
 npm test                         # règles du journal
+node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
 ```
 
@@ -69,10 +71,14 @@ même image, et chaque construction en produit une nouvelle.
 - Linux 32 bits (Alpine) avec bash, git, Python 3 et vi. Ni `man`, ni `nano`, ni `gcc`, ni réseau.
 - Les calculs sont lents : une boucle bash de 100 000 tours a pris 28 s lors de l'essai.
 - Environ 45 Mo à télécharger au premier chargement ; l'onglet utilise 256 Mo de mémoire pour Linux.
-- Quota gratuit de Cloudflare : 100 000 requêtes par jour, 20 messages WebSocket reçus comptant pour une.
-  À un message par seconde, 40 étudiants pendant 2 h font 288 000 messages, soit 14 400 requêtes.
-  C'est un calcul, pas une mesure.
-- Pas encore essayé : une classe entière, un TP de 2 h, Firefox et Safari, les ordinateurs des étudiants.
+- Quota gratuit de Cloudflare, par compte et par jour : 100 000 requêtes (20 messages WebSocket reçus comptent
+  pour une) et 100 000 lignes écrites dans la base. L'écriture est la limite la plus proche :
+  - pire cas, 40 étudiants qui tapent sans arrêt pendant 2 h, avec une commande toutes les 10 s :
+    40 × (900 envois + 720 commandes) = 64 800 lignes, donc un seul TP par jour ;
+  - hypothèse de 30 % du temps à taper et 100 commandes par étudiant : 40 × 370 = 14 800 lignes, soit 6 TP.
+  Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
+- Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
+- Pas encore essayé : une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
 
 ## Licences
 
