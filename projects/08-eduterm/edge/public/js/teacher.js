@@ -26,12 +26,13 @@ fetch("/api/account").then(async (r) => {
 const link = connect(`/api/rooms/${room}/ws/teacher`, {
   onState(state) {
     showState(state);
-    if (state === "supprimée") return location.replace("/seances");
+    if (state === "supprimée" || state === "accès retiré") return location.replace("/seances");
     if (state === "en ligne") for (const card of cards.values()) setControl(card, false, false);
     if (state === "en ligne" && opened) link.send({ t: "watch", s: opened.id });
   },
   onText(message) {
-    if (message.t === "roster") roster(message);
+    if (message.t === "access") access(message);
+    else if (message.t === "roster") roster(message);
     else if (message.t === "cmd") {
       command(message);
       active(message, message.code);
@@ -48,6 +49,14 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
     card.term.write(frame.subarray(5));
   },
 });
+
+let mine = false; // seul le propriétaire supprime un étudiant
+let model = false;
+function access(message) {
+  ({ mine, model } = message);
+  document.body.classList.toggle("model", model);
+  if (model) document.title = "EduTerm : modèle de TP";
+}
 
 const time = (ts) => new Date(ts).toLocaleTimeString("fr-FR");
 const hour = (ts) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -111,9 +120,11 @@ function roster(message) {
   graded = message.graded;
   $("title").textContent = message.title;
   exam(message);
-  $("empty").hidden = message.students.length > 0;
+  $("empty").hidden = message.students.length > 0 || model;
+  $("model-note").hidden = !model;
   // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
-  for (const id of ["say-all", "presence", "grades", "export"]) $(id).hidden = !message.students.length;
+  for (const id of ["say-all", "presence", "export"]) $(id).hidden = !message.students.length;
+  $("grades").hidden = !message.students.length && !model;
   const present = new Set(message.students.map((s) => s.id));
   for (const card of cards.values()) if (!present.has(card.id)) forget(card);
   for (const student of message.students) {
@@ -183,7 +194,7 @@ function look() {
   const hands = rows.filter((card) => card.hand).length;
   setText($("hands"), hands ? `${hands} main${hands > 1 ? "s levées" : " levée"}` : "Aucune main levée");
   setText($("n-hands"), String(hands));
-  document.title = `${hands ? `(${hands}) ` : ""}EduTerm : ma classe`;
+  if (!model) document.title = `${hands ? `(${hands}) ` : ""}EduTerm : ma classe`;
   $("look").hidden = !rows.length;
 }
 setInterval(look, 10_000);
@@ -321,7 +332,8 @@ function toggle(card) {
   if (opened) {
     card.node.classList.add("open");
     card.open.textContent = "Réduire";
-    card.control.hidden = card.reset.hidden = card.save.hidden = card.remove.hidden = false;
+    card.control.hidden = card.reset.hidden = card.save.hidden = false;
+    card.remove.hidden = !mine;
     history(card);
     card.node.scrollIntoView({ block: "start" });
   }

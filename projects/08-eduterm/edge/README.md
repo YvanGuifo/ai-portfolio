@@ -25,6 +25,13 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Effacement automatique**, au choix pour chaque séance : jamais (réglage de départ), ou 30, 90, 180 ou 365 jours après
   la fin prévue, et au plus tôt 24 h après le réglage. La date s'affiche dans la liste, en rouge les 7 derniers jours ;
   aucun courriel ne prévient. Si un étudiant est connecté ou un TP noté en cours, l'effacement attend un jour de plus.
+- **Réutiliser** une séance pour un autre groupe : cours, grille et durée sont copiés, jamais les étudiants ni leurs
+  travaux. « Garder comme modèle » en fait un modèle sans date, qui reste après la suppression ou l'effacement de la
+  séance d'origine. Chaque copie est indépendante : changer le modèle ne change pas les séances déjà créées.
+- **Partager** une séance ou un modèle avec 10 collègues au plus, désignés par leur identifiant EduTerm. Un collègue suit
+  la classe, prend la main, gère les cours, lance un TP noté, note et exporte. Seul le propriétaire modifie, partage ou
+  supprime la séance, ou supprime un étudiant. Il peut retirer l'accès à tout moment : la page du collègue se ferme.
+  Il n'y a qu'une note par étudiant : si deux enseignants notent la même copie, la dernière saisie remplace l'autre.
 - L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
 - **À voir maintenant** : les mains levées, dans l'ordre d'appel, puis les étudiants connectés sans activité depuis
   5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être
@@ -82,8 +89,8 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
   Aucun e-mail n'est demandé ni envoyé. Sans ce code, l'accès aux séances du compte est perdu.
 - Après 30 essais ratés, un compte refuse toute nouvelle connexion pendant 15 minutes. Une personne qui connaît
   l'identifiant peut donc bloquer la connexion, mais pas déconnecter un enseignant déjà connecté.
-- Toute personne qui a le code enseignant peut créer un compte ; elle ne voit que ses propres séances.
-- Noms, matricules, travaux, notes et commentaires restent enregistrés chez Cloudflare, sans suppression automatique.
+- Toute personne qui a le code enseignant peut créer un compte ; elle ne voit que ses propres séances et celles qu'on partage avec elle.
+- Noms, matricules, travaux, notes et commentaires restent enregistrés chez Cloudflare jusqu'à leur suppression, manuelle ou automatique.
 
 ## Essayer en local
 
@@ -99,6 +106,7 @@ node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais se
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
 node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
+node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
 
@@ -135,7 +143,7 @@ même image, et chaque construction en produit une nouvelle.
   Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
 - Un étudiant peut avoir téléchargé un cours avant le TP noté, ou le lire sur un autre appareil : EduTerm ne le voit pas.
 - Les PDF s'affichent avec le lecteur du navigateur. Sans lecteur intégré (souvent sur téléphone), il reste « Ouvrir
-  dans un onglet ». Les documents sont propres à chaque séance : il faut les ajouter à nouveau pour la suivante.
+  dans un onglet ». « Réutiliser » les recopie dans une autre séance.
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
 - Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
 

@@ -8,6 +8,7 @@ let login = "";
 let rooms = [];
 let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 let edited = null; // séance modifiée, ou null pour une nouvelle
+let origin = null; // séance ou modèle dont la nouvelle séance reprend les cours et la grille
 
 const format = (ts, options) => new Date(ts).toLocaleString("fr-FR", options);
 const hour = (ts) => format(ts, { hour: "2-digit", minute: "2-digit" });
@@ -37,20 +38,51 @@ function show() {
   const now = Date.now() + shift;
   $("empty").hidden = rooms.length > 0;
   for (const state of ["current", "planned", "past"]) {
-    const list = rooms.filter((r) => sessionState(r, now) === state);
+    const list = rooms.filter((r) => !r.model && sessionState(r, now) === state);
     list.sort((a, b) => (state === "planned" ? a.starts - b.starts : b.starts - a.starts));
     $(`n-${state}`).textContent = list.length;
     $(state).hidden = !list.length;
     $(state).querySelector("ul").replaceChildren(...list.map((r) => row(r, state)));
   }
+  const models = rooms.filter((r) => r.model).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+  $("models").hidden = !models.length;
+  $("models").querySelector("ul").replaceChildren(...models.map(modelRow));
+}
+
+function button(textContent, action) {
+  const node = el("button", { textContent });
+  node.addEventListener("click", () => action(node));
+  return node;
+}
+
+/** Qui d'autre a accès, vu par le propriétaire ou par un collègue invité. */
+const access = (room) =>
+  room.owner || room.teachers.length
+    ? el("p", { className: "dim", textContent: room.owner ? `Partagé par ${room.owner}` : `Partagé avec ${room.teachers.join(", ")}` })
+    : "";
+
+const leaving = (room) => button("Quitter", async () => {
+  if (!confirm(`Quitter « ${room.title} » ? Pour y revenir, il faudra que ${room.owner} la partage à nouveau.`)) return;
+  try {
+    await post(`/api/rooms/${room.id}/leave`, {});
+    await load();
+  } catch (e) {
+    $("problem").textContent = `Accès non retiré : ${e.message}`;
+  }
+});
+
+function modelRow(room) {
+  const create = button("Créer une séance", () => edit(null, room));
+  create.className = "primary";
+  const actions = el("div", { className: "actions" }, create, el("a", { className: "button", href: `/teacher?c=${room.id}`, textContent: "Préparer" }));
+  if (room.mine) actions.append(button("Modifier", () => edit(room)), button("Partager", () => openShare(room)), button("Supprimer", () => askRemoval(room)));
+  else actions.append(leaving(room));
+  return el("li", { className: "panel session" },
+    el("div", {}, el("h3", { textContent: room.title }), el("p", { className: "dim", textContent: `Durée prévue : ${Math.round((room.until - room.starts) / 60_000)} min` }), access(room)),
+    actions);
 }
 
 function row(room, state) {
-  const button = (textContent, action) => {
-    const node = el("button", { textContent });
-    node.addEventListener("click", () => action(node));
-    return node;
-  };
   const actions = el(
     "div",
     { className: "actions" },
@@ -63,8 +95,11 @@ function row(room, state) {
         node.textContent = "Lien copié";
       }),
     );
-  actions.append(button("Modifier", () => edit(room)));
-  if (state === "planned" && !room.students) actions.append(button("Annuler la séance", () => cancel(room)));
+  if (room.mine) actions.append(button("Modifier", () => edit(room)));
+  actions.append(button("Réutiliser", () => edit(null, room)));
+  if (room.mine) actions.append(button("Partager", () => openShare(room)));
+  if (!room.mine) actions.append(leaving(room));
+  else if (state === "planned" && !room.students) actions.append(button("Annuler la séance", () => cancel(room)));
   else actions.append(button("Supprimer", () => askRemoval(room)));
 
   const facts = [
@@ -90,26 +125,35 @@ function row(room, state) {
       room.erase
         ? el("p", { className: room.erase < Date.now() + shift + 7 * 86_400_000 ? "error" : "dim", textContent: `Effacement automatique le ${day(room.erase)}` })
         : "",
+      access(room),
     ),
     room.graded ? el("span", { className: "badge warn", textContent: "TP noté en cours" }) : "",
     actions,
   );
 }
 
-function edit(room) {
+/** Modifie `room`, ou crée une séance, vide ou à partir de `source`. */
+function edit(room, source = null) {
   edited = room;
+  origin = source;
+  const known = room ?? source;
   form.reset();
   error.textContent = "";
-  $("edit-title").textContent = room ? "Modifier la séance" : "Nouvelle séance";
-  form.title.value = room?.title ?? "";
+  $("edit-title").textContent = room ? `Modifier ${room.model ? "le modèle" : "la séance"}` : source ? `Réutiliser « ${source.title} »` : "Nouvelle séance";
+  $("as-model").hidden = !source || source.model;
+  form.model.checked = Boolean(room?.model);
+  form.title.value = known?.title ?? "";
   form.starts.value = local(room?.starts ?? Date.now());
-  form.minutes.value = room?.until ? Math.round((room.until - room.starts) / 60_000) : 120;
-  form.keep.value = room?.keep ?? "";
+  form.minutes.value = known?.until ? Math.round((known.until - known.starts) / 60_000) : 120;
+  form.keep.value = room?.keep ?? ""; // jamais repris sans le dire : il efface des données
   end();
   $("edit").showModal();
 }
 
 function end() {
+  const model = form.model.checked;
+  $("edit-start").hidden = $("edit-keep").hidden = $("edit-end").hidden = $("edit-erase").hidden = model;
+  $("edit-from").textContent = origin ? "Les cours et la grille de notation seront copiés, pas les étudiants ni leurs travaux." : "";
   const starts = Date.parse(form.starts.value);
   const minutes = form.minutes.valueAsNumber;
   $("edit-end").textContent = starts && validMinutes(minutes)
@@ -138,7 +182,9 @@ function askRemoval(room) {
   removal.reset();
   removal.querySelector(".error").textContent = "";
   $("r-title").textContent = `Supprimer « ${room.title} » ?`;
-  $("r-count").textContent = room.students
+  $("r-count").textContent = room.model
+    ? "Ses cours et sa grille seront effacés. Les séances déjà créées à partir de ce modèle ne changent pas."
+    : room.students
     ? `${plural(room.students, "étudiant")} : nom, matricule, présence, touches, commandes, fichiers remis, messages, notes et commentaires seront effacés, avec les cours de la séance.`
     : "Aucun étudiant n'a rejoint cette séance. Ses cours seront effacés.";
   $("r-online").textContent = room.online ? `Étudiants en ligne : ${room.online}. Leur terminal s'arrêtera aussitôt.` : "";
@@ -160,6 +206,47 @@ removal.addEventListener("submit", async (event) => {
 });
 $("remove-close").addEventListener("click", () => $("remove").close());
 
+const sharing = $("share").querySelector("form");
+let shared = null; // séance ou modèle à partager
+function openShare(room) {
+  shared = room;
+  sharing.reset();
+  sharing.querySelector(".error").textContent = $("s-state").textContent = "";
+  $("s-title").textContent = `Partager « ${room.title} »`;
+  $("s-note").textContent = room.model
+    ? "Cette personne pourra créer ses propres séances à partir du modèle, et en changer les cours et la grille. Le renommer, le partager et le supprimer reste réservé à ton compte."
+    : "Cette personne verra les étudiants, leurs travaux et leurs notes. Elle pourra les exporter, noter, lancer un TP noté et prendre la main. Modifier, partager ou supprimer la séance, et supprimer un étudiant, reste réservé à ton compte.";
+  colleagues();
+  $("share").showModal();
+}
+function colleagues() {
+  $("s-list").replaceChildren(...shared.teachers.map((name) => {
+    const remove = button("Retirer l'accès", () => share(name, true));
+    remove.type = "button";
+    remove.ariaLabel = `Retirer l'accès de ${name}`;
+    return el("li", {}, el("strong", { textContent: name }), remove);
+  }));
+}
+async function share(name, remove) {
+  const problem = sharing.querySelector(".error");
+  problem.textContent = $("s-state").textContent = "";
+  try {
+    const { login: done } = await post(`/api/rooms/${shared.id}/share`, { login: name, remove });
+    shared.teachers = [...shared.teachers.filter((t) => t !== done), ...(remove ? [] : [done])].sort();
+    if (!remove) sharing.reset();
+    $("s-state").textContent = remove ? `${done} n'a plus accès.` : `Partagé avec ${done}, dans sa page « Mes séances ».`;
+    colleagues();
+    show();
+  } catch (e) {
+    problem.textContent = `${remove ? "Accès non retiré" : "Non partagé"} : ${e.message}`;
+  }
+}
+sharing.addEventListener("submit", (event) => {
+  event.preventDefault();
+  share(sharing.login.value, false);
+});
+$("share-close").addEventListener("click", () => $("share").close());
+
 form.addEventListener("input", end);
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -167,7 +254,7 @@ form.addEventListener("submit", async (event) => {
   const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null };
   try {
     if (edited) await post(`/api/rooms/${edited.id}/plan`, data);
-    else await post("/api/rooms", data);
+    else await post("/api/rooms", { ...data, from: origin?.id ?? null, model: form.model.checked });
     $("edit").close();
     await load();
   } catch (e) {
