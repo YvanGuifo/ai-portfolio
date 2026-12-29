@@ -1,8 +1,16 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EduTerm</title><link rel="stylesheet" href="/style.css"><script type="module" src="/js/home.js"></script></head>
-<body><header><h1>EduTerm</h1><span class="badge warn">maquette</span></header>
-<main class="forms">
-<form id="join" class="panel"><h2>Étudiant</h2><label>Code de la classe<input name="room" required autocomplete="off"></label><label>Prénom et nom<input name="name" required maxlength="60" autocomplete="name"></label><button class="primary">Rejoindre</button><p class="error" role="alert"></p></form>
-<form id="create" class="panel"><h2>Enseignant</h2><label>Nom de la classe<input name="title" required maxlength="80"></label><label>Code enseignant<input name="code" type="password" required autocomplete="off"></label><button>Créer la classe</button><p class="error" role="alert"></p></form>
-</main></body></html>
+<title>EduTerm</title><link rel="icon" href="/img/icone.svg"><link rel="stylesheet" href="/style.css"><script type="module" src="/js/home.js"></script></head>
+<body class="home">
+<header><a class="brand" href="/">EduTerm</a><span class="badge">maquette</span></header>
+<main>
+<div class="intro"><h1>Toute une classe sous Linux, dans le navigateur.</h1>
+<p>Chaque étudiant a son propre terminal. L'enseignant voit tous les écrans en direct.</p></div>
+<div class="panel entry">
+<div class="tabs" role="group" aria-label="Je suis"><button id="as-student" type="button" aria-pressed="true">Étudiant</button><button id="as-teacher" type="button" aria-pressed="false">Enseignant</button></div>
+<form id="join"><label>Code de la classe<input name="room" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>Prénom et nom<input name="name" required maxlength="60" autocomplete="name"></label><button class="primary">Rejoindre la classe</button><p class="error" role="alert"></p></form>
+<form id="create" hidden><label>Nom de la classe<input name="title" required maxlength="80"></label><label>Code enseignant<input name="code" type="password" required autocomplete="off"></label><button class="primary">Créer la classe</button><p class="error" role="alert"></p></form>
+</div>
+</main>
+<ul class="facts"><li><strong>Rien à installer</strong>Linux démarre dans l'onglet de l'étudiant.</li><li><strong>Écrans en direct</strong>L'enseignant peut prendre la main pour aider.</li><li><strong>TP noté chronométré</strong>Remise automatique, puis relecture touche par touche.</li></ul>
+</body></html>

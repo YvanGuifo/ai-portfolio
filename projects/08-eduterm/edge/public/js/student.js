@@ -1,11 +1,19 @@
-import { isPaste } from "./journal.js";
+import { formatLeft, isPaste } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
-import { $, connect, showState, terminal } from "./ui.js";
+import { $, connect, countdown, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
 const KEYS_EVERY = 8000; // chaque envoi écrit une ligne, et le quota gratuit est de 100 000 par jour
-const term = terminal($("term"), 15);
+const main = document.querySelector("main");
+const term = terminal($("term"), () => {
+  const style = getComputedStyle(main);
+  return {
+    width: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24,
+    height: innerHeight - document.querySelector("header").offsetHeight - 160,
+    max: 22,
+  };
+});
 
 let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
 let pending = [];
@@ -17,6 +25,20 @@ const notice = (text) => {
   $("notice").hidden = !text;
   $("notice").textContent = text;
 };
+let expired = false; // plus aucune frappe après l'heure de fin, même si le réseau est coupé
+let warned = 0;
+const clock = countdown((left) => {
+  $("clock").hidden = left === null;
+  expired = left !== null && left <= 0;
+  if (left === null) return void ($("warning").hidden = true);
+  $("left").textContent = formatLeft(left);
+  $("clock").classList.toggle("soon", left <= 300_000);
+  // Deux rappels seulement, pour ne pas gêner : à 5 minutes et à 1 minute de la fin.
+  const step = left <= 0 ? 0 : left <= 60_000 ? 1 : left <= 300_000 ? 5 : 0;
+  if (step !== warned) $("warning").textContent = step ? `Il reste moins de ${step === 1 ? "1 minute" : "5 minutes"} : ton travail sera remis automatiquement.` : "";
+  warned = step;
+  $("warning").hidden = !step;
+});
 const elapsed = (s) => Math.max(0, Math.round(performance.now() - s.origin));
 
 const link = connect(`/api/rooms/${room}/ws/student`, {
@@ -33,6 +55,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "watch") return void (watched = message.on);
     if (message.t === "control") return void ($("control").hidden = !message.on);
     if (message.t === "finish") return submit();
+    if (message.t === "end") return clock(session?.done ? null : message.ends, message.now);
     if (!session || message.run !== session.run) return;
     if (message.t === "tkey") input(message.data, message.id);
     else if (message.t === "ack") session.batches = session.batches.filter((b) => b.seq >= message.next);
@@ -47,6 +70,7 @@ async function hello(message) {
   $("mode").hidden = !message.graded;
   $("submit").hidden = !message.graded || message.submitted;
   $("control").hidden = !message.control;
+  clock(message.submitted || message.closing ? null : message.ends, message.now);
   if (session?.run === message.run) {
     session.batches = session.batches.filter((b) => b.seq >= message.next);
     session.known = message.commands;
@@ -72,10 +96,16 @@ async function hello(message) {
   pending = [];
   screen = new Uint8Array();
   term.reset();
+  $("boot").classList.remove("done");
+  $("load").removeAttribute("value");
   await old?.machine?.destroy();
   try {
     notice("Chargement de Linux…");
-    await loadImage((p) => session === s && !s.ready && notice(`Chargement de Linux : ${Math.round(p * 100)} %`));
+    await loadImage((p) => {
+      if (session !== s || s.ready) return;
+      $("load").value = p;
+      notice(`Chargement de Linux : ${Math.round(p * 100)} %`);
+    });
     if (session !== s) return;
     s.machine = new Machine({
       onOutput: (bytes) => session === s && output(bytes),
@@ -94,6 +124,7 @@ async function hello(message) {
   }
   if (session !== s) return;
   s.ready = true;
+  $("boot").classList.add("done");
   sendCommands(s);
   if (s.locked) return finished();
   notice(message.graded ? "TP noté : la machine est neuve et tes touches sont enregistrées." : "");
@@ -129,7 +160,7 @@ function sendScreen(full = false) {
 
 function input(text, teacher = null) {
   const s = session;
-  if (!s || s.locked) return;
+  if (!s || s.locked || expired) return;
   if (!s.ready) return void (teacher !== null && s.queued.push([text, teacher]));
   const { marks, bytes, wait } = s.machine.position;
   s.events.push([marks, bytes, elapsed(s), wait, ...(teacher === null ? [text] : [null, teacher])]);
@@ -167,6 +198,7 @@ async function submit() {
   if (!s?.ready || s.locked) return;
   s.locked = true;
   $("submit").hidden = true;
+  clock(null);
   notice("Remise du TP…");
   const final = s.machine.position;
   flushKeys();

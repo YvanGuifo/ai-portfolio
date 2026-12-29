@@ -68,6 +68,8 @@ async function type(page, line) {
 
 try {
   const teacher = await open("prof", BASE);
+  await teacher.screenshot({ path: "e2e/out/accueil.png" });
+  await teacher.click("#as-teacher");
   await teacher.fill("#create [name=title]", "TP Linux");
   await teacher.fill("#create [name=code]", CODE);
   await teacher.click("#create button");
@@ -114,7 +116,14 @@ try {
   step("prise en main : la commande de l'enseignant s'exécute chez Alice");
 
   await teacher.click("#graded");
+  await teacher.getByRole("button", { name: "1 h 30" }).click();
+  await teacher.screenshot({ path: "e2e/out/duree.png" });
+  await teacher.click("#go");
   await Promise.all([ready(alice, "TP noté"), ready(bob, "TP noté")]);
+  assert.match(await alice.locator("#left").innerText(), /^1:2\d:\d\d$/);
+  await teacher.click("#more");
+  for (const page of [alice, teacher])
+    await page.waitForFunction(() => /^1:3\d:/.test(document.getElementById("left").textContent));
   step("TP noté démarré, machines neuves");
 
   for (const page of [alice, bob]) {
@@ -204,7 +213,26 @@ try {
 
   const forbidden = await alice.evaluate((r) => fetch(`/api/rooms/${r}/log/1`).then((x) => x.status), room);
   assert.ok(forbidden === 401 || forbidden === 403, `journal lisible par un étudiant (${forbidden})`);
-  step("un étudiant ne peut pas lire les journaux. Tout est bon.");
+  step("un étudiant ne peut pas lire les journaux");
+
+  // Fin automatique : personne ne clique, et l'onglet de l'enseignant est fermé.
+  await teacher.click("#graded");
+  await teacher.fill("#minutes", "0");
+  assert.equal(await teacher.locator("#go").isDisabled(), true);
+  await teacher.fill("#minutes", "1");
+  await teacher.click("#go");
+  await ready(bob, "TP noté");
+  await type(bob, "echo fini > rendu.txt");
+  await bob.locator("#warning", { hasText: "1 minute" }).waitFor();
+  const url = teacher.url();
+  await teacher.goto("about:blank");
+  await bob.waitForFunction(() => document.getElementById("notice").textContent.startsWith("TP remis"), null, { timeout: 90_000 });
+  await teacher.goto(url);
+  await teacher.locator("[data-student=Bob] .badge", { hasText: "rendu" }).waitFor();
+  assert.match(await teacher.locator("#exam-title").innerText(), /^Aucun/);
+  const files = await teacher.evaluate((r) => fetch(`/api/rooms/${r}/log/2`).then((x) => x.json()).then((l) => l.files.map((f) => f[0])), room);
+  assert.ok(files.includes("./rendu.txt"), JSON.stringify(files));
+  step("fin du temps : travail remis sans l'enseignant. Tout est bon.");
 } catch (error) {
   for (const [name, page] of Object.entries(pages)) await page.screenshot({ path: `e2e/out/echec-${name}.png` }).catch(() => {});
   console.error(error);

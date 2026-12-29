@@ -3,11 +3,12 @@
 // Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
-import { isPaste, validEvents, validFiles, validRecords } from "../public/js/journal.js";
+import { isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 
 const MAX_STUDENTS = 80;
 const MAX_MESSAGE = 256 * 1024;
 const LATE_MS = 30_000;
+const AFTER_END_MS = 5000; // temps que le signal de fin arrive chez l'étudiant
 const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le TP après la fin
 
 const hashToken = async (token) =>
@@ -19,6 +20,9 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    // Classes créées avant l'ajout de la durée.
+    if (this.#exists() && !this.#one("SELECT 1 FROM pragma_table_info('room') WHERE name = 'ends'"))
+      this.sql.exec("ALTER TABLE room ADD COLUMN began INTEGER; ALTER TABLE room ADD COLUMN ends INTEGER;");
   }
 
   #all(query, ...params) {
@@ -56,7 +60,8 @@ export class Room extends DurableObject {
   async create(token, title, image) {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(`
-        CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER);
+        CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
+          began INTEGER, ends INTEGER);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT,
@@ -70,7 +75,7 @@ export class Room extends DurableObject {
           PRIMARY KEY (student, run, id)) WITHOUT ROWID;
       `);
     });
-    this.sql.exec("INSERT INTO room VALUES (?, ?, ?, 0, ?)", await hashToken(token), title, image, Date.now());
+    this.sql.exec("INSERT INTO room (token, title, image, graded, created) VALUES (?, ?, ?, 0, ?)", await hashToken(token), title, image, Date.now());
   }
 
   async join(token, name) {
@@ -164,7 +169,7 @@ export class Room extends DurableObject {
 
   #hello(ws, id) {
     const run = this.#run(id);
-    const { title } = this.#room();
+    const { title, ends } = this.#room();
     const { name } = this.#one("SELECT name FROM students WHERE id = ?", id);
     this.#send(ws, {
       t: "hello",
@@ -174,6 +179,7 @@ export class Room extends DurableObject {
       start: run.start,
       now: Date.now(),
       graded: Boolean(run.graded),
+      ends: run.graded ? ends : null,
       closing: Boolean(run.closing),
       submitted: Boolean(run.submitted),
       next: run.next,
@@ -210,7 +216,7 @@ export class Room extends DurableObject {
         ),
       };
     });
-    return { t: "roster", title: room.title, graded: Boolean(room.graded), students };
+    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, now: Date.now(), students };
   }
 
   #send(ws, message) {
@@ -324,6 +330,8 @@ export class Room extends DurableObject {
     for (const e of stored)
       if (e.length === 5 && isPaste(e[4])) this.#alert(id, run.run, "collage", e[4].slice(0, 200));
     const late = now - run.start - events[0][2];
+    if (run.closing && run.start + events.at(-1)[2] > run.closing + AFTER_END_MS)
+      this.#alert(id, run.run, "touches après la fin", "frappes datées d'après la fin du TP");
     if (Math.abs(late) > LATE_MS)
       this.#alert(id, run.run, "touches en décalage", `${Math.round(late / 1000)} s d'écart avec l'heure du relais`);
   }
@@ -392,8 +400,16 @@ export class Room extends DurableObject {
         break;
       }
       case "graded":
-        this.#setGraded(Boolean(data.on));
+        if (data.on && data.minutes !== null && !validMinutes(data.minutes)) return;
+        this.#setGraded(Boolean(data.on), data.minutes);
         break;
+      case "extend": {
+        const { graded, ends } = this.#room();
+        if (!graded || !ends || !validMinutes(data.minutes)) return;
+        this.#setEnd(ends + data.minutes * 60_000);
+        this.#toTeachers(this.#roster());
+        break;
+      }
       case "reset":
         if (!student) return;
         this.#newRun(student);
@@ -409,9 +425,11 @@ export class Room extends DurableObject {
   }
 
   /** Début : tout le monde repart d'une machine neuve. Fin : chaque navigateur remet son TP. */
-  #setGraded(on) {
+  #setGraded(on, minutes = null) {
     if (Boolean(this.#room().graded) === on) return;
-    this.sql.exec("UPDATE room SET graded = ?", Number(on));
+    const now = Date.now();
+    this.sql.exec("UPDATE room SET graded = ?, began = ?", Number(on), on ? now : null);
+    this.#setEnd(on && minutes ? now + minutes * 60_000 : null);
     for (const { id } of this.#all("SELECT id FROM students")) {
       if (on) {
         this.#newRun(id);
@@ -424,5 +442,20 @@ export class Room extends DurableObject {
       }
     }
     this.#toTeachers(this.#roster());
+  }
+
+  /** Le relais tient l'heure de fin : elle ne dépend ni du navigateur de l'étudiant, ni de celui de l'enseignant. */
+  #setEnd(ends) {
+    this.sql.exec("UPDATE room SET ends = ?", ends);
+    if (ends) this.ctx.storage.setAlarm(ends);
+    else this.ctx.storage.deleteAlarm();
+    for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, { t: "end", ends, now: Date.now() });
+  }
+
+  alarm() {
+    const { graded, ends } = this.#room();
+    if (!graded || !ends) return;
+    if (Date.now() < ends) this.ctx.storage.setAlarm(ends);
+    else this.#setGraded(false);
   }
 }

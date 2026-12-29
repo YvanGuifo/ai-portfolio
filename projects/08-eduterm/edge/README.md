@@ -14,8 +14,12 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 ## Ce que voit l'enseignant
 
 - L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
-- **Démarrer un TP noté** : chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de
-  collage, de déconnexion ou de touches envoyées en décalage.
+- **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
+  ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
+  déconnexion, ou de touches envoyées en décalage ou après la fin.
+- **Compte à rebours** visible par l'enseignant et par les étudiants, qui sont prévenus à 5 minutes et à
+  1 minute de la fin. « Ajouter 5 minutes » prolonge l'épreuve pour toute la classe. À zéro, les travaux
+  sont remis automatiquement : c'est le relais qui tient l'heure, même si l'enseignant a fermé son onglet.
 - **Vérifier** : son navigateur rejoue les touches de l'étudiant dans la même machine Linux, puis
   compare les commandes et les fichiers. Le résultat à noter est celui de cette relecture.
 
@@ -61,7 +65,7 @@ npx wrangler deploy
 npx wrangler secret put CREATE_CODE   # le code que les enseignants saisissent pour créer une classe
 ```
 
-L'adresse obtenue (`https://eduterm-edge.<compte>.workers.dev`) est fixe. Pas encore essayé en ligne.
+L'adresse obtenue (`https://eduterm-edge.<compte>.workers.dev`) est fixe.
 
 **Ne pas reconstruire l'image entre un TP noté et sa vérification** : la relecture exige exactement la
 même image, et chaque construction en produit une nouvelle.
@@ -82,10 +86,10 @@ même image, et chaque construction en produit une nouvelle.
   - hypothèse de 30 % du temps à taper et 100 commandes par étudiant : 40 × 370 = 14 800 lignes, soit 6 TP.
   Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
-- Pas encore essayé : une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
+- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
 
 ## Licences
 
-v86 (BSD-2-Clause) et xterm.js (MIT). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
+v86 (BSD-2-Clause), xterm.js (MIT), polices Bodoni Moda et Hanken Grotesk (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
 les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`. Les paquets
 Ubuntu y sont listés avec leur version (`ubuntu-packages.json`) ; leurs sources sont sur archive.ubuntu.com.

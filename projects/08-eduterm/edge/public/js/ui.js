@@ -9,11 +9,44 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
-export const terminal = (parent, fontSize, options = {}) => {
-  const term = new Terminal({ ...SIZE, fontSize, scrollback: 2000, ...options });
-  term.open(parent);
-  return term;
+const FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace';
+const THEME = {
+  background: "#06151a", foreground: "#f2efe6", cursor: "#ff8a66", cursorAccent: "#06151a", selectionBackground: "#35606e",
+  black: "#1b414d", red: "#ff8f85", green: "#8be3bd", yellow: "#ffd79a", blue: "#8cc4f0", magenta: "#e3a9c8", cyan: "#86d9e0", white: "#e6e2d8",
+  brightBlack: "#7f9ca5", brightRed: "#ffb0a8", brightGreen: "#b2f2d5", brightYellow: "#ffe7bf", brightBlue: "#b4dafa", brightMagenta: "#f3c9df", brightCyan: "#b3edf1", brightWhite: "#ffffff",
 };
+const pen = document.createElement("canvas").getContext("2d");
+pen.font = `100px ${FONT}`;
+const CHAR = pen.measureText("0").width / 100; // largeur d'un caractère, pour une police de 1 px
+
+/** Terminal dont la police s'ajuste pour que ses 100 colonnes tiennent dans la place donnée par `room`. */
+export function terminal(parent, room, options = {}) {
+  const term = new Terminal({ ...SIZE, scrollback: 2000, fontFamily: FONT, theme: THEME, ...options });
+  term.open(parent);
+  const fit = () => {
+    const { width, height = Infinity, max } = room();
+    if (width <= 0) return;
+    const size = Math.min(width / (SIZE.cols * CHAR), height / (SIZE.rows * 1.2), max);
+    term.options.fontSize = Math.max(2, Math.floor(size * 4) / 4);
+  };
+  new ResizeObserver(fit).observe(parent.parentElement);
+  addEventListener("resize", fit);
+  fit();
+  return term;
+}
+
+/** Appelle `show(ms restantes)` à chaque seconde jusqu'à la fin ; `ends` et `now` viennent de l'horloge du relais. */
+export function countdown(show) {
+  let timer;
+  return (ends, now) => {
+    clearInterval(timer);
+    if (!ends) return show(null);
+    const end = performance.now() + ends - now;
+    const tick = () => show(end - performance.now());
+    timer = setInterval(tick, 1000);
+    tick();
+  };
+}
 
 export async function post(path, data) {
   const response = await fetch(path, {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  Tracker, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, reached, validEvents, validFiles, validRecords, Resync, pauseBefore,
+  Tracker, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, Resync, pauseBefore,
 } from "../public/js/journal.js";
 
 const b64 = (s) => Buffer.from(s).toString("base64");
@@ -104,4 +104,13 @@ test("Ctrl+C et la touche qui suit Échap gardent leur délai", () => {
   assert.equal(pauseBefore([0, 5, 1500, 100, "\x03"], before), 480);
   assert.equal(pauseBefore([0, 5, 90_000, 0, "\x03"], before), 1200);
   assert.equal(pauseBefore([0, 5, 1100, 0, ":"], [0, 0, 1000, 0, "\x1b"]), 100);
+});
+
+test("la durée d'un TP noté est un nombre entier de minutes, de 1 à 480", () => {
+  for (const good of [1, 90, 480]) assert.equal(validMinutes(good), true, String(good));
+  for (const bad of [0, -5, 481, 1.5, "90", null, undefined, NaN]) assert.equal(validMinutes(bad), false, String(bad));
+});
+
+test("le temps restant s'affiche en heures, minutes et secondes", () => {
+  assert.deepEqual([5_345_000, 299_001, 59_000, 0, -4000].map(formatLeft), ["1:29:05", "5:00", "0:59", "0:00", "0:00"]);
 });

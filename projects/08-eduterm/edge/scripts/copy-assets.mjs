@@ -9,6 +9,10 @@ const files = {
   "node_modules/@xterm/xterm/lib/xterm.mjs": "xterm/xterm.mjs",
   "node_modules/@xterm/xterm/css/xterm.css": "xterm/xterm.css",
   "node_modules/@xterm/xterm/LICENSE": "xterm/LICENSE",
+  "node_modules/@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-opsz-normal.woff2": "fonts/bodoni-moda.woff2",
+  "node_modules/@fontsource-variable/bodoni-moda/LICENSE": "fonts/bodoni-moda-LICENSE",
+  "node_modules/@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2": "fonts/hanken-grotesk.woff2",
+  "node_modules/@fontsource-variable/hanken-grotesk/LICENSE": "fonts/hanken-grotesk-LICENSE",
 };
 for (const [from, to] of Object.entries(files)) {
   const dest = new URL(`public/vendor/${to}`, root);

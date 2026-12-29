@@ -184,3 +184,14 @@ export function compareCommands(declared, replayed) {
   }
   return null;
 }
+
+/** Durée d'un TP noté, en minutes : de 1 minute à 8 heures. */
+export const validMinutes = (n) => Number.isInteger(n) && n >= 1 && n <= 480;
+
+/** Temps restant : « 1:29:05 », « 4:59 », et « 0:00 » une fois la fin passée. */
+export function formatLeft(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const two = (n) => String(n).padStart(2, "0");
+  const [h, m, s] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
+  return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+}

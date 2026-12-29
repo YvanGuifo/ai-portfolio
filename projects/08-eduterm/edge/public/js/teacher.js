@@ -1,6 +1,6 @@
-import { compareCommands, compareFiles } from "./journal.js";
+import { compareCommands, compareFiles, formatLeft, validMinutes } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
-import { $, connect, el, showState, terminal } from "./ui.js";
+import { $, connect, countdown, el, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const cards = new Map();
@@ -34,11 +34,65 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
 });
 
 const time = (ts) => new Date(ts).toLocaleTimeString("fr-FR");
+const hour = (ts) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+// --------------------------------------------------------------------- TP noté
+let length = 0;
+const clock = countdown((left) => {
+  $("left").hidden = $("spent").hidden = left === null;
+  if (left === null) return;
+  $("left").textContent = formatLeft(left);
+  $("left").classList.toggle("soon", left <= 300_000);
+  $("spent").value = Math.min(1, 1 - left / length);
+});
+
+function exam({ began, ends, now }) {
+  length = ends - began;
+  clock(ends, now);
+  $("exam-title").textContent = graded ? "TP noté en cours" : "Aucun TP noté en cours";
+  $("exam-end").textContent = !graded
+    ? "Choisis une durée, puis lance l'épreuve pour toute la classe."
+    : ends ? `Remise automatique à ${hour(ends)}` : `Commencé à ${hour(began)}, sans limite de temps`;
+  $("graded").textContent = graded ? "Terminer maintenant" : "Démarrer un TP noté";
+  $("graded").classList.toggle("primary", !graded);
+  $("more").hidden = !graded || !ends;
+}
+
+let minutes = 90; // null : sans limite
+function choose(value, typed = false) {
+  minutes = value;
+  if (!typed) $("minutes").value = value ?? "";
+  for (const b of $("choices").children) b.ariaPressed = String(b.value === String(value));
+  const good = value === null || validMinutes(value);
+  $("go").disabled = !good;
+  $("start-end").textContent = !good
+    ? "Indique une durée entre 1 et 480 minutes."
+    : value === null ? "Tu arrêteras l'épreuve toi-même." : `Fin prévue à ${hour(Date.now() + value * 60_000)}`;
+}
+for (const [value, text] of [[30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"], [120, "2 h"], [null, "Sans limite"]]) {
+  const button = el("button", { type: "button", value: String(value), textContent: text });
+  button.addEventListener("click", () => choose(value));
+  $("choices").append(button);
+}
+$("minutes").addEventListener("input", () => choose($("minutes").valueAsNumber, true));
+$("graded").addEventListener("click", () => {
+  if (graded) {
+    if (confirm("Terminer le TP noté ? Les travaux en cours seront remis tels quels.")) link.send({ t: "graded", on: false });
+    return;
+  }
+  choose(minutes);
+  $("start").showModal();
+});
+$("start").addEventListener("close", () => {
+  if ($("start").returnValue === "go") link.send({ t: "graded", on: true, minutes });
+  $("start").returnValue = "";
+});
+$("more").addEventListener("click", () => link.send({ t: "extend", minutes: 5 }));
 
 function roster(message) {
   graded = message.graded;
   $("title").textContent = message.title;
-  $("graded").textContent = graded ? "Terminer le TP noté" : "Démarrer un TP noté";
+  exam(message);
   $("empty").hidden = message.students.length > 0;
   for (const student of message.students) {
     const card = cards.get(student.id) ?? createCard(student);
@@ -57,6 +111,8 @@ function roster(message) {
     for (const a of [...student.alerts].reverse()) alertFrom({ s: student.id, run: student.run, ...a });
     showCount(card);
   }
+  $("n-online").textContent = `${message.students.filter((s) => s.online).length} / ${message.students.length}`;
+  $("n-done").textContent = message.students.filter((s) => s.submitted).length;
 }
 
 function createCard({ id, name }) {
@@ -80,18 +136,18 @@ function createCard({ id, name }) {
     { className: "panel card" },
     el("div", { className: "card-head" }, el("strong", { textContent: name }), card.state, card.badge),
     el("div", { className: "actions" }, card.open, card.control, card.verify, card.reset),
-    card.screen,
-    card.last,
+    el("div", { className: "window" }, card.screen),
     el(
       "div",
       { className: "details" },
       el("div", {}, el("h2", { textContent: "Commandes déclarées" }), card.commands),
       el("div", {}, el("h2", { textContent: "Alertes" }), card.alerts),
     ),
+    card.last,
   );
   card.node.dataset.student = name;
   $("grid").append(card.node);
-  card.term = terminal(card.screen, 5, { disableStdin: true });
+  card.term = terminal(card.screen, () => ({ width: card.screen.clientWidth - 12, max: 16 }), { disableStdin: true });
   card.term.onData((data) => card.controlled && link.send({ t: "key", s: id, data }));
   card.open.addEventListener("click", () => toggle(card));
   card.control.addEventListener("click", () => setControl(card, !card.controlled));
@@ -109,14 +165,12 @@ function toggle(card) {
   if (previous) {
     setControl(previous, false);
     previous.node.classList.remove("open");
-    previous.term.options.fontSize = 5;
     previous.open.textContent = "Agrandir";
     previous.control.hidden = previous.reset.hidden = true;
   }
   opened = previous === card ? null : card;
   if (opened) {
     card.node.classList.add("open");
-    card.term.options.fontSize = 14;
     card.open.textContent = "Réduire";
     card.control.hidden = card.reset.hidden = false;
     history(card);
@@ -164,14 +218,8 @@ function alertFrom({ s, run, ts, kind, detail }) {
 function showCount(card) {
   card.badge.hidden = card.count === 0;
   card.badge.textContent = `${card.count} alerte${card.count > 1 ? "s" : ""}`;
+  $("n-alerts").textContent = [...cards.values()].reduce((n, c) => n + (c.count ?? 0), 0);
 }
-
-$("graded").addEventListener("click", () => {
-  const question = graded
-    ? "Terminer le TP noté ? Les travaux en cours seront remis tels quels."
-    : "Démarrer un TP noté ? Chaque étudiant reçoit une machine neuve et perd ses fichiers actuels.";
-  if (confirm(question)) link.send({ t: "graded", on: !graded });
-});
 
 // ------------------------------------------------------------------ vérification
 let current = null;
@@ -194,7 +242,7 @@ async function verify(card) {
     const image = await loadImage((p) => status(`Chargement de Linux : ${Math.round(p * 100)} %`));
     if (image.id !== log.image) throw new Error("l'image Linux a changé depuis ce TP : relecture impossible");
     if (current !== check) return;
-    const term = terminal($("v-term"), 13);
+    const term = terminal($("v-term"), () => ({ width: $("v-term").clientWidth - 20, max: 15 }));
     check.machine = new Machine({ onOutput: (bytes) => term.write(bytes) });
     await check.machine.start(log.start);
     const missed = await check.machine.replay(
