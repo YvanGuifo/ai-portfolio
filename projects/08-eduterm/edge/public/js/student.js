@@ -19,7 +19,16 @@ const term = terminal($("term"), () => {
   };
 });
 
-const reader = setupReader(room, () => term.focus(), (course, tab) => link.send({ t: "course", run: session?.run, id: course.id, tab }));
+const reader = setupReader(room, () => term.focus(), (course, tab) => link.send({ t: "course", run: session?.run, id: course.id, tab }), runChecks);
+
+async function runChecks({ id, checks }) {
+  const s = session;
+  if (!s?.ready) throw new Error("Linux n'est pas encore prêt");
+  if (s.graded || s.locked) throw new Error("elle n'existe qu'en séance libre");
+  const passed = await s.machine.check(checks.map((c) => c.command));
+  if (session !== s) throw new Error("ta machine a été remplacée");
+  return { passed, sent: link.send({ t: "check", run: s.run, id, passed: passed.filter(Boolean).length }) };
+}
 
 let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
 let pending = [];
@@ -251,7 +260,7 @@ async function hello(message) {
     shownSize: 0,
     dirty: message.events.length > 0 && !message.saved.includes("home"),
     touched: 0,
-    homeAt: -Infinity,
+    homeAt: performance.now() - 45_000, // premier enregistrement dès la première pause, pas au milieu d'une commande
   };
   session = s;
   pending = [];

@@ -1,5 +1,5 @@
 // Sujet de la séance, préparé par l'enseignant : une réserve d'exercices et leurs variantes.
-import { MAX_ANSWER, MAX_EXERCISES, MAX_TEXT, MAX_VARIANTS, checkReserve, draw, randomInt } from "./subject.js";
+import { MAX_ANSWER, MAX_CHECK_TEXT, MAX_EXERCISES, MAX_TEXT, MAX_VARIANTS, checkReserve, draw, randomInt } from "./subject.js";
 import { setupDocuments, whenSelect } from "./courses.js";
 import { $, el, post, subjectView } from "./ui.js";
 
@@ -17,7 +17,7 @@ export function setupSubjects(room, isGraded, onSave) {
     name: row.querySelector("[name=name]").value,
     exam: row.querySelector("[name=exam]").value === "1",
     variants: [...row.querySelector(".variants").children].map((v) => ({
-      id: v.dataset.id, text: v.querySelector("[name=text]").value, answer: v.querySelector("[name=answer]").value,
+      id: v.dataset.id, text: v.querySelector("[name=text]").value, answer: v.querySelector("[name=answer]").value, checks: v.querySelector("[name=checks]").value,
     })),
   }));
 
@@ -29,6 +29,8 @@ export function setupSubjects(room, isGraded, onSave) {
     for (const row of $("s-rows").children) {
       const variants = [...row.querySelector(".variants").children];
       row.querySelector("legend").textContent = `Exercice ${[...$("s-rows").children].indexOf(row) + 1}`;
+      const exam = row.querySelector("[name=exam]").value === "1";
+      for (const label of row.querySelectorAll(".tests")) label.hidden = exam; // en TP noté, aucun résultat n'est donné
       row.querySelector(".more").disabled = variants.length >= MAX_VARIANTS;
       variants.forEach((v, i) => {
         v.querySelector("h4").textContent = `Variante ${i + 1}`;
@@ -46,12 +48,14 @@ export function setupSubjects(room, isGraded, onSave) {
     return { reserve, error };
   }
 
-  function variant({ id, text, answer }) {
+  function variant({ id, text, answer, checks = "" }) {
     const remove = el("button", { type: "button", textContent: "Retirer cette variante" });
     const node = el("div", { className: "variant" },
       el("div", { className: "card-head" }, el("h4"), el("span", { className: "grow" }), remove),
       el("label", {}, "Énoncé", el("textarea", { name: "text", rows: 4, maxLength: MAX_TEXT, value: text })),
-      el("label", {}, "Réponse attendue, visible par toi seul", el("textarea", { name: "answer", rows: 2, maxLength: MAX_ANSWER, value: answer })));
+      el("label", {}, "Réponse attendue, visible par toi seul", el("textarea", { name: "answer", rows: 2, maxLength: MAX_ANSWER, value: answer })),
+      el("label", { className: "tests" }, "Tests automatiques, facultatifs : une commande par ligne, puis => et un indice",
+        el("textarea", { name: "checks", rows: 2, maxLength: MAX_CHECK_TEXT, spellcheck: false, value: checks, placeholder: "test -f notes.txt => Le fichier notes.txt n'existe pas encore" })));
     node.dataset.id = id;
     remove.addEventListener("click", () => {
       const more = node.closest(".exercise").querySelector(".more");

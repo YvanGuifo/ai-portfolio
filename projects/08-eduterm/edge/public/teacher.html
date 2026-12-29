@@ -11,6 +11,7 @@
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div></div>
 <main><div id="model-note" hidden><h2>Prépare ton modèle.</h2><p>Ajoute les cours et le sujet, puis règle la grille dans « Notes ». Chaque séance créée à partir de ce modèle en reçoit une copie : changer le modèle ensuite ne touche pas les séances déjà créées.</p></div><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" class="panel" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
+<section id="progress" class="panel" aria-labelledby="progress-title" hidden><h2 id="progress-title">Exercices réussis</h2><ul id="progress-list"></ul></section>
 <div id="tools" class="actions"><button id="say-all" class="primary" hidden>Écrire à la classe</button><button id="class-manage">Liste de la classe</button><button id="course-manage">Cours</button><button id="subject-manage">Sujet</button><button id="presence" hidden>Liste de présence</button><button id="grades" hidden>Notes</button><button id="export" hidden>Exporter les travaux</button><span id="export-state" class="dim" role="status"></span><span id="notes-state" class="error" role="alert"></span></div><div id="grid"></div></main>
 <dialog id="start" aria-labelledby="start-title"><form method="dialog">
 <h2 id="start-title">Démarrer un TP noté</h2>
@@ -60,6 +61,12 @@
 <form id="s-form" class="part" novalidate><h3>Des exercices différents pour chacun</h3>
 <p>Chaque étudiant reçoit une variante de chaque exercice, avec ses propres valeurs. Les variantes sont réparties également dans la classe.</p>
 <details><summary>Écrire des valeurs qui changent</summary><p>Dans un énoncé ou une réponse, <code>{port:8000-8999}</code> tire un nombre et <code>{fruit:pomme|poire|cerise}</code> un mot. Ensuite, <code>{port}</code> répète la même valeur dans la même variante. Les accolades du shell, comme <code>${HOME}</code> ou <code>{1..5}</code>, restent telles quelles.</p></details>
+<details><summary>Vérifier un exercice automatiquement</summary><p>En séance libre, l'étudiant a un bouton « Vérifier mon travail ». Chaque test est une commande lancée dans sa machine, depuis son dossier personnel et avec ses droits : il est réussi si la commande se termine sans erreur (code 0) en moins de 5 secondes. Sinon, l'étudiant lit ton indice. 5 tests au plus par variante, avec les mêmes valeurs que l'énoncé.</p>
+<pre>test -f {fruit}.txt =&gt; Le fichier demandé n'existe pas encore dans ton dossier personnel
+[ "$(wc -l &lt; {fruit}.txt)" -eq 10 ] =&gt; Compte les lignes avec wc -l
+[ "$(stat -c %a prive)" = 700 ] =&gt; Regarde les droits avec ls -ld prive
+bash script.sh | grep -q Bonjour =&gt; Ton script doit afficher Bonjour</pre>
+<p>Teste le résultat, pas les commandes tapées. Un étudiant curieux peut lire tes tests dans sa page : c'est un entraînement, pas une note. Essaie-les toi-même en entrant dans la séance en navigation privée.</p></details>
 <div id="s-rows"></div>
 <button id="s-add" type="button">Ajouter un exercice</button>
 <ul id="s-check" class="list" aria-label="Contrôle du sujet"></ul>

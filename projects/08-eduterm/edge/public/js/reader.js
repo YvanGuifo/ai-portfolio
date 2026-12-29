@@ -4,7 +4,7 @@ import { $, el, subjectView } from "./ui.js";
 const SUBJECT = 0; // les documents de cours sont numérotés à partir de 1
 
 /** Renvoie les fonctions qui reçoivent les documents et le sujet envoyés par le relais. */
-export function setupReader(room, onClose, onRead) {
+export function setupReader(room, onClose, onRead, runChecks) {
   const panel = $("course");
   const select = $("course-list");
   let courses = [];
@@ -17,13 +17,46 @@ export function setupReader(room, onClose, onRead) {
     show(doc);
   };
 
+  /** Bouton et résultat sous un exercice vérifié. Chaque test raté montre l'indice de l'enseignant. */
+  function checkView(exercise) {
+    const button = el("button", { textContent: "Vérifier mon travail", ariaLabel: `Vérifier mon travail : ${exercise.name || "cet exercice"}` });
+    const state = el("p", { textContent: exercise.done ? "Exercice déjà réussi." : "" });
+    state.setAttribute("role", "status");
+    const results = el("ul", { className: "checks" });
+    button.addEventListener("click", async () => {
+      const buttons = $("course-view").querySelectorAll(".check button");
+      for (const b of buttons) b.disabled = true; // une vérification à la fois
+      state.textContent = "Vérification en cours…";
+      results.replaceChildren();
+      try {
+        const { passed, sent } = await runChecks(exercise);
+        const good = passed.filter(Boolean).length;
+        if (good === passed.length) exercise.done = true;
+        results.replaceChildren(...passed.map((ok, i) => el("li", { className: ok ? "ok" : "bad", textContent: ok ? `Test ${i + 1} réussi` : `Test ${i + 1} à revoir${exercise.checks[i].hint ? ` : ${exercise.checks[i].hint}` : ""}` })));
+        state.textContent = (good === passed.length ? "Exercice réussi." : `${good} test${good > 1 ? "s" : ""} sur ${passed.length}. Corrige, puis vérifie de nouveau.`)
+          + (sent ? "" : " Connexion coupée : l'enseignant n'a pas reçu ce résultat, vérifie de nouveau plus tard.");
+      } catch (error) {
+        state.textContent = `Vérification impossible : ${error.message}.`;
+      }
+      for (const b of buttons) b.disabled = false;
+      button.focus();
+    });
+    return el("div", { className: "check" }, button, state, results);
+  }
+
+  function subjectNodes() {
+    const nodes = subjectView(subject);
+    for (const [i, exercise] of subject.entries()) if (exercise.checks) nodes[i].append(checkView(exercise));
+    return nodes;
+  }
+
   function show(doc) {
     if (doc?.id === shown?.id) return;
     shown = doc;
     if (!doc) return void $("course-view").replaceChildren();
     select.value = doc.id;
     $("course-tab").hidden = doc.id === SUBJECT;
-    if (doc.id === SUBJECT) return void $("course-view").replaceChildren(el("div", { className: "subject", tabIndex: 0 }, ...subjectView(subject)));
+    if (doc.id === SUBJECT) return void $("course-view").replaceChildren(el("div", { className: "subject", tabIndex: 0 }, ...subjectNodes()));
     onRead(doc, false);
     const src = doc.url ?? `/api/rooms/${room}/course/${doc.id}`;
     $("course-tab").href = src;

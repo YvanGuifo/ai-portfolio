@@ -73,6 +73,9 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   son heure ; l'épreuve se termine avec le dernier temps majoré. « Ajouter 5 minutes » augmente aussi la majoration. Le
   réglage suit l'étudiant qui entre dans la séance suivante avec son code de reprise ; sinon il est à refaire. EduTerm ne garde aucun motif et n'en dit rien aux autres étudiants,
   mais la carte agrandie se voit si l'écran de l'enseignant est projeté.
+- **Exercices vérifiés automatiquement**, en séance libre : l'enseignant ajoute jusqu'à 5 tests par variante, un par ligne
+  (`commande => indice`). L'étudiant clique sur « Vérifier mon travail » et lit aussitôt quels tests passent, avec l'indice
+  des autres. L'enseignant voit l'avancée de la classe par exercice, sans aucun nom, et celle de chacun sur sa carte.
 - **Explique ton travail** : si la case est cochée au démarrage du TP noté (elle l'est par défaut), chaque étudiant reçoit à la
   remise 3 questions sur ses propres commandes : en expliquer une, trouver la cause d'une erreur (ou justifier un choix s'il
   n'y en a pas), et prévoir l'effet d'un changement. Il a 6 minutes, majorées comme son épreuve. Le TP, lui, ne change plus. Le brouillon est
@@ -145,7 +148,7 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
   ses fichiers.
 - Les étudiants d'une séance terminée avant cette version n'ont pas de fichiers enregistrés à reprendre.
 
-- Sujet individualisé : EduTerm distribue les exercices, il ne corrige rien tout seul. Un étudiant qui s'inscrit sous un autre
+- Sujet individualisé : EduTerm distribue les exercices, il ne note rien tout seul. Un étudiant qui s'inscrit sous un autre
   nom reçoit un autre sujet, mais apparaît comme un étudiant de plus. Copier une ligne du sujet dans le terminal
   compte comme un collage.
 - Ce que dit l'étude dont l'idée vient ([Chen, West et Zilles, 2018](https://doi.org/10.1145/3231644.3231664)) : sur 425
@@ -171,6 +174,7 @@ node e2e/effacement.mjs          # suppression d'un étudiant et effacement auto
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
 node e2e/liste.mjs               # liste de la classe : import CSV, entrées refusées, absents, séance suivante
+node e2e/exercices.mjs           # exercices vérifiés : indices, avancée de la classe, résultats forgés, TP noté
 node e2e/explique.mjs            # questions à la remise : brouillon, collage, temps limité, lecture, export
 node e2e/temps.mjs               # temps majoré : une fin par étudiant, remise automatique, prolongation
 node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
@@ -221,6 +225,10 @@ même image, et chaque construction en produit une nouvelle.
 - Un fichier Markdown ou web est envoyé seul : ses images doivent être en https ou incluses dans le fichier, sinon EduTerm
   prévient l'enseignant. Les formules LaTeX (`$x^2$`) d'un Markdown restent en texte brut : utiliser un PDF.
 - Le document donné comme sujet n'est pas copié dans l'export d'un étudiant, contrairement à ses exercices individualisés.
+- Un exercice vérifié est un entraînement, pas une note : les tests partent dans le navigateur de l'étudiant, qui peut les lire,
+  et c'est ce navigateur qui déclare le résultat. Un test ne voit pas les variables du terminal, seulement les fichiers et les
+  programmes. S'il crée un fichier, ce fichier disparaît au rechargement de la page. Les touches tapées pendant une
+  vérification arrivent dans le terminal à la fin.
 - « Explique ton travail » ne prouve pas la compréhension : quelqu'un d'autre ou une IA peut dicter les réponses, et une page modifiée
   peut cacher un collage. Les questions partent des commandes envoyées par le navigateur de l'étudiant : « Vérifier » dit si elles sont exactes.
   Les commandes tapées par l'enseignant sont écartées, sauf s'il a utilisé la complétion ou l'historique. Les cours réservés

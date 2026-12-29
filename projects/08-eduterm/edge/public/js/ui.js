@@ -49,6 +49,11 @@ export function countdown(show) {
   };
 }
 
+/** Où en est un étudiant dans un exercice vérifié. */
+export const resultText = ({ passed, total, tries, done }) =>
+  !tries ? "Vérification : pas encore essayée."
+    : `Vérification : ${done ? `réussie à ${new Date(done).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : `${passed} test${passed > 1 ? "s" : ""} sur ${total} au dernier essai`}, ${tries} essai${tries > 1 ? "s" : ""}.`;
+
 /** Sujet d'un étudiant. Le texte vient de l'enseignant : jamais lu comme du HTML. */
 export function subjectView(subject, answers = false) {
   return subject.map((exercise, i) =>
@@ -56,7 +61,9 @@ export function subjectView(subject, answers = false) {
       el("h3", { textContent: exerciseTitle(exercise, i) }),
       answers ? el("p", { className: "dim", textContent: `Variante ${exercise.number}` }) : "",
       el("p", { className: "text", textContent: exercise.text }),
-      answers ? el("p", { className: "text answer" }, el("strong", { textContent: "Réponse attendue : " }), exercise.answer || "non précisée") : ""));
+      answers ? el("p", { className: "text answer" }, el("strong", { textContent: "Réponse attendue : " }), exercise.answer || "non précisée") : "",
+      answers && exercise.checks ? el("p", { className: "text answer" }, el("strong", { textContent: "Tests : \n" }), exercise.checks) : "",
+      answers && exercise.result ? el("p", { textContent: resultText(exercise.result) }) : ""));
 }
 
 /** Réponses d'un étudiant à côté des pistes de correction. Texte de l'étudiant : jamais lu comme du HTML. */
