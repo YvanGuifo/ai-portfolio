@@ -2,6 +2,7 @@ import { gzip } from "./archive.js";
 import { exportReplay, exportWork, presence, savePresence } from "./export.js";
 import { EXTRA_TIME, attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, personalEnd, showCode, validMinutes } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
+import { setupClass } from "./class.js";
 import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { setupPlayer } from "./player.js";
@@ -141,7 +142,10 @@ function roster(message) {
   $("empty").hidden = message.students.length > 0 || model;
   $("model-note").hidden = !model;
   // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
-  for (const id of ["say-all", "presence", "export"]) $(id).hidden = !message.students.length;
+  for (const id of ["say-all", "export"]) $(id).hidden = !message.students.length;
+  $("presence").hidden = !message.students.length && !message.absent;
+  $("class-manage").hidden = model;
+  $("class-manage").textContent = message.absent === null ? "Liste de la classe" : `Liste de la classe (${message.absent} absent${message.absent > 1 ? "s" : ""})`;
   $("grades").hidden = !message.students.length && !model;
   const present = new Set(message.students.map((s) => s.id));
   for (const card of cards.values()) if (!present.has(card.id)) forget(card);
@@ -156,6 +160,7 @@ function roster(message) {
     }
     const { online, submitted, hand, last, done, fails } = student;
     Object.assign(card, { online, submitted, hand, last, done, fails });
+    card.outside.hidden = student.listed;
     card.graded = student.graded;
     card.extra = student.extra;
     card.working = student.graded && !student.submitted && !student.closing;
@@ -275,12 +280,13 @@ function createCard({ id, name, matricule, code }) {
     save: el("button", { textContent: "Exporter", hidden: true }),
     remove: el("button", { className: "danger", textContent: "Supprimer", hidden: true }),
     time: el("select", {}, ...EXTRA_TIME.map(([value, textContent]) => el("option", { value, textContent }))),
+    outside: el("span", { className: "badge bad", textContent: "hors liste", hidden: true }),
     timeNote: el("span", { className: "dim" }),
   };
   card.node = el(
     "section",
     { className: "panel card" },
-    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.raised, card.out, card.state, card.badge),
+    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.outside, card.raised, card.out, card.state, card.badge),
     el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.grade, card.save, card.reset, card.remove),
     card.progress,
     el("div", { className: "window" }, card.screen),
@@ -450,10 +456,14 @@ $("presence").addEventListener("click", async () => {
     $("a-rows").replaceChildren(
       ...list.students.map((s) =>
         el("tr", {}, ...[
-          s.matricule ?? "", s.name, hour(s.first), s.online ? "en ligne" : s.last ? hour(s.last) : "inconnu", `${s.minutes} min`, s.submitted ? `remis à ${hour(s.submitted)}` : "",
+          s.matricule ?? "", s.listed ? s.name : `${s.name} (hors liste)`, hour(s.first), s.online ? "en ligne" : s.last ? hour(s.last) : "inconnu", `${s.minutes} min`, s.submitted ? `remis à ${hour(s.submitted)}` : "",
         ].map((textContent) => el("td", { textContent }))),
       ),
+      ...(list.absent ?? []).map(([matricule, name]) => el("tr", {}, ...[matricule, name, "absent", "", "", ""].map((textContent) => el("td", { textContent })))),
     );
+    $("a-note").textContent = list.absent
+      ? `${list.absent.length} absent${list.absent.length > 1 ? "s" : ""} sur ta liste de la classe.`
+      : "Nom et matricule déclarés par l'étudiant. Sans liste de la classe, un étudiant jamais venu n'apparaît pas.";
     $("a-save").onclick = () => savePresence(list);
     $("attendance").showModal();
   } catch (error) {
@@ -489,6 +499,7 @@ $("export").addEventListener("click", () => exportAll([...cards.values()]));
 let current = null;
 
 let reviewed = null; // étudiant dont le travail est ouvert
+setupClass(room);
 setupCourses(room, () => graded);
 setupSubjects(room, () => graded, () => opened && history(opened));
 const notes = setupNotes(room, (id) => review(cards.get(id)));

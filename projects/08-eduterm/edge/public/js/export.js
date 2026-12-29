@@ -23,12 +23,13 @@ async function get(path) {
 
 export const presence = async (room) => (await get(`/api/rooms/${room}/presence`)).json();
 
-const presenceCsv = ({ students }) =>
+const presenceCsv = ({ students, absent }) =>
   csv([
-    ["Matricule (déclaré)", "Nom", "Première connexion", "Dernière déconnexion", "Minutes connecté", "TP noté remis à", "Alertes"],
+    ["Matricule (déclaré)", "Nom", "Première connexion", "Dernière déconnexion", "Minutes connecté", "TP noté remis à", "Alertes", ...(absent ? ["Liste de la classe"] : [])],
     ...students.map((s) => [
-      s.matricule, s.name, stamp(s.first), s.online ? "encore en ligne" : s.last ? stamp(s.last) : "inconnue", s.minutes, stamp(s.submitted), s.alerts,
+      s.matricule, s.name, stamp(s.first), s.online ? "encore en ligne" : s.last ? stamp(s.last) : "inconnue", s.minutes, stamp(s.submitted), s.alerts, ...(absent ? [s.listed ? "présent" : "hors liste"] : []),
     ]),
+    ...(absent ?? []).map(([matricule, name]) => [matricule, name, "", "", "", "", "", "absent"]),
   ]);
 
 export const savePresence = (list) => save(new Blob([presenceCsv(list)], { type: "text/csv" }), `presence-${file(list.title)}.csv`);
@@ -74,7 +75,7 @@ async function folder(log, files, screen, declared = log.files) {
 
 const README = `Export EduTerm
 
-presence.csv        liste de présence (matricules déclarés par les étudiants, non vérifiés)
+presence.csv        liste de présence (matricules tapés par les étudiants, identité non vérifiée)
 Un dossier par étudiant :
   sujet.txt         énoncé reçu par l'étudiant et réponse attendue, s'il y a un sujet : à ne pas lui transmettre
   commandes.txt     commandes tapées, avec l'heure de réception
