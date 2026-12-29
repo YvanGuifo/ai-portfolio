@@ -134,10 +134,10 @@ try {
   await waitScreen(alice, "#term", "?? notes.txt");
   // Programmes interactifs, complétion, correction de frappe et interruption.
   await type(alice, "vi script.sh");
-  await waitScreen(alice, "#term", "script.sh");
+  await waitScreen(alice, "#term", "[New File]");
   await alice.keyboard.type("ifor n in a b; do echo $n; done", { delay: 25 });
   await alice.keyboard.press("Escape");
-  await alice.waitForTimeout(300); // busybox vi lit Échap suivi aussitôt d'une touche comme une séquence
+  await alice.waitForTimeout(300); // vi lit Échap suivi aussitôt d'une touche comme une séquence
   await type(alice, ":wq");
   await type(alice, "sh scr\t > sortie.txxt\b\bt; cat sor\t");
   await type(alice, "sleep 30");
@@ -147,6 +147,21 @@ try {
   await waitScreen(alice, "#term", ">>>");
   await type(alice, "open('py.txt','w').write('ok')");
   await type(alice, "exit()");
+  await type(alice, "man ls");
+  await waitScreen(alice, "#term", "Afficher le contenu de répertoires");
+  await alice.keyboard.type("  q", { delay: 200 });
+  await type(alice, "nano hello.c");
+  await waitScreen(alice, "#term", "GNU nano");
+  for (const line of ["#include <stdio.h>", 'int main(void) { printf("bonjour %d\\n", 6 * 7); return 0; }']) {
+    await alice.keyboard.type(line, { delay: 25 });
+    await alice.keyboard.press("Enter");
+  }
+  await alice.keyboard.press("Control+o");
+  await alice.keyboard.press("Enter");
+  await waitScreen(alice, "#term", "Wrote 3 lines");
+  await alice.keyboard.press("Control+x");
+  await type(alice, "gcc -Wall -o hello hello.c && ./hello");
+  await waitScreen(alice, "#term", "bonjour 42", 40_000);
   await type(alice, "ls | wc -l");
   if (process.env.E2E_VARIABLE) await type(alice, process.env.E2E_VARIABLE);
   await alice.waitForTimeout(1500);

@@ -42,7 +42,7 @@ Node.js 22 ou plus récent.
 
 ```bash
 npm ci
-npm run build                    # assemble l'image Linux (environ 45 Mo) dans public/
+npm run build                    # assemble l'image Linux (environ 85 Mo) dans public/
 cp .dev.vars.example .dev.vars   # puis changer CREATE_CODE (12 caractères au moins)
 npm run dev                      # http://localhost:8787
 npm test                         # règles du journal
@@ -68,9 +68,13 @@ même image, et chaque construction en produit une nouvelle.
 
 ## Limites
 
-- Linux 32 bits (Alpine) avec bash, git, Python 3 et vi. Ni `man`, ni `nano`, ni `gcc`, ni réseau.
+- Linux 32 bits (Alpine) avec bash, git, Python 3, et des commandes d'Ubuntu ajoutées par `guest/packages.json` :
+  outils GNU, `man` (pages en français quand elles existent), `gcc` 7, `make`, `nano`, `vim`, `file`, `ps`, `top`…
+  Absents : `sudo` (l'étudiant ne doit pas pouvoir modifier le suivi), `gdb`, `perl`, et tout ce qui demande
+  un réseau (`apt`, `ssh`, `curl`).
+- Compiler un petit programme C a pris 3 à 5 s lors de l'essai. `gcc -static` n'est pas possible.
 - Les calculs sont lents : une boucle bash de 100 000 tours a pris 28 s lors de l'essai.
-- Environ 45 Mo à télécharger au premier chargement ; l'onglet utilise 256 Mo de mémoire pour Linux.
+- Environ 85 Mo à télécharger au premier chargement ; l'onglet a pris environ 750 Mo de mémoire, avec une pointe à 1 Go au démarrage.
 - Quota gratuit de Cloudflare, par compte et par jour : 100 000 requêtes (20 messages WebSocket reçus comptent
   pour une) et 100 000 lignes écrites dans la base. L'écriture est la limite la plus proche :
   - pire cas, 40 étudiants qui tapent sans arrêt pendant 2 h, avec une commande toutes les 10 s :
@@ -82,5 +86,6 @@ même image, et chaque construction en produit une nouvelle.
 
 ## Licences
 
-v86 (BSD-2-Clause) et xterm.js (MIT). L'image contient Linux, bash, git et BusyBox (GPL-2.0 ou GPL-3.0) :
-les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`.
+v86 (BSD-2-Clause) et xterm.js (MIT). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
+les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`. Les paquets
+Ubuntu y sont listés avec leur version (`ubuntu-packages.json`) ; leurs sources sont sur archive.ubuntu.com.

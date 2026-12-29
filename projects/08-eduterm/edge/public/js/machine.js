@@ -6,7 +6,7 @@ import { Tracker, pauseBefore, isNewCommand, parseFingerprint, Resync } from "./
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let imagePromise;
 
-/** Télécharge l'image une seule fois par page et contrôle son empreinte. */
+/** Télécharge l'image une seule fois par page. Elle reste compressée : décompressée, elle pèse 400 Mo. */
 export function loadImage(onProgress = () => {}) {
   imagePromise ??= (async () => {
     const info = await (await fetch("/image/image.json", { cache: "no-cache" })).json();
@@ -24,15 +24,20 @@ export function loadImage(onProgress = () => {}) {
         return new Blob(chunks);
       }),
     );
-    const stream = new Blob(buffers).stream().pipeThrough(new DecompressionStream("gzip"));
-    const state = await new Response(stream).arrayBuffer();
-    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", state))]
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    if (hash !== info.id) throw new Error("image Linux altérée");
-    return { id: info.id, state };
+    return { id: info.id, blob: new Blob(buffers) };
   })();
   return imagePromise;
+}
+
+/** État de la machine au départ, dont l'empreinte est contrôlée. */
+async function initialState() {
+  const { id, blob } = await loadImage();
+  const state = await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", state))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  if (hash !== id) throw new Error("image Linux altérée");
+  return state;
 }
 
 async function* streamOf(body) {
@@ -67,11 +72,10 @@ export class Machine {
 
   /** Démarre depuis l'image commune, à l'heure de début fixée par le relais. */
   async start(startMs) {
-    const { state } = await loadImage();
     this.#vm = new V86({
       ...MACHINE,
       wasm_path: "/vendor/v86/v86.wasm",
-      initial_state: { buffer: state.slice(0) },
+      initial_state: { buffer: await initialState() },
       autostart: false,
     });
     await new Promise((resolve) => this.#vm.add_listener("emulator-loaded", resolve));
