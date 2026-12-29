@@ -4,10 +4,12 @@
 <body class="student">
 <header><a class="brand" href="/">EduTerm</a><div class="who"><h1 id="title"></h1><span id="name"></span></div><span class="grow"></span>
 <div id="clock" class="clock" hidden><span>Temps restant</span><strong id="left" role="timer"></strong></div>
-<span id="mode" class="badge warn" hidden>TP noté</span><span id="net" class="badge" role="status">connexion…</span><button id="submit" class="primary" hidden>Rendre le TP</button></header>
+<span id="mode" class="badge warn" hidden>TP noté</span><span id="net" class="badge" role="status">connexion…</span><button id="hand" hidden>Appeler l'enseignant</button><button id="submit" class="primary" hidden>Rendre le TP</button></header>
 <main>
 <p id="control" class="banner" role="status" hidden>L'enseignant a pris la main sur ton terminal.</p>
 <p id="notice" class="banner" role="status">Chargement de Linux…</p>
 <p id="warning" class="banner urgent" role="alert" hidden></p>
+<p id="raised" class="banner" role="status" hidden></p>
+<ul id="messages" aria-live="polite" aria-label="Messages de l'enseignant"></ul>
 <div class="window"><div id="term" class="term"></div><div id="boot"><progress id="load" max="1" aria-label="Chargement de Linux"></progress></div></div>
 <p class="dim">Ton écran et tes touches sont transmis à l'enseignant pendant la séance.</p></main></body></html>

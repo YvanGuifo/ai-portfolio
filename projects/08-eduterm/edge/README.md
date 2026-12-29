@@ -17,6 +17,11 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   ou à l'avance (date, heure, durée) ; elle peut être modifiée, et annulée tant que personne n'est entré.
   L'horaire sert à classer la liste : il ne démarre pas un TP noté et n'empêche pas d'entrer.
 - L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
+- **À voir maintenant** : les mains levées, dans l'ordre d'appel, puis les étudiants connectés sans activité depuis
+  5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être
+  bloqué. Chaque écran affiche aussi le nombre de commandes et la dernière activité, mais pas de score.
+- **Écrire** à toute la classe ou à un seul étudiant (500 caractères au plus). Un absent voit les messages en se
+  connectant (les 5 derniers). Les messages restent enregistrés avec la séance ; l'étudiant ne peut pas répondre.
 - **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
   ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
   déconnexion, ou de touches envoyées en décalage ou après la fin.

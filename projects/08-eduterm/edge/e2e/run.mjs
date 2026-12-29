@@ -201,7 +201,7 @@ try {
     if (hack) {
       await page.route("**/js/student.js", async (route) => {
         const response = await route.fetch();
-        await route.fulfill({ response, body: `${await response.text()}\nwindow.triche = (t) => session.machine.send(t);` });
+        await route.fulfill({ response, body: `${await response.text()}\nwindow.triche = (t) => session.machine.send(t);\nwindow.envoyer = (m) => link.send({ ...m, run: session.run });` });
       });
     }
     await page.fill("#join [name=name]", name);
@@ -238,6 +238,61 @@ try {
   await alice.locator("#control").waitFor({ state: "hidden" });
   await card.getByRole("button", { name: "Réduire" }).click();
   step("prise en main : la commande de l'enseignant s'exécute chez Alice");
+
+  // Mains levées : ordre d'appel, survie au rechargement, baissées par l'un ou par l'autre.
+  await bob.click("#hand");
+  await bob.locator("#raised", { hasText: "Main levée" }).waitFor();
+  await alice.click("#hand");
+  const queue = teacher.locator("#queue .raised strong");
+  await teacher.locator("#hands", { hasText: "2 mains levées" }).waitFor();
+  assert.deepEqual(await queue.allInnerTexts(), ["Bob", "Alice"]);
+  assert.match(await teacher.title(), /^\(2\)/);
+  await teacher.screenshot({ path: "e2e/out/mains.png" });
+  await alice.reload();
+  await ready(alice);
+  await alice.locator("#hand", { hasText: "Baisser la main" }).click();
+  await alice.locator("#raised").waitFor({ state: "hidden" });
+  await teacher.locator("[data-student=Bob]").getByRole("button", { name: "Baisser la main" }).click();
+  await bob.locator("#hand", { hasText: "Appeler l'enseignant" }).waitFor();
+  await teacher.locator("#queue .raised").first().waitFor({ state: "detached" });
+  for (let i = 0; i < 3; i += 1) await type(bob, "false");
+  await teacher.locator("#queue li", { hasText: "3 commandes échouées de suite" }).waitFor();
+  await type(bob, "true");
+  await teacher.locator("#look").waitFor({ state: "hidden" });
+  await teacher.locator("[data-student=Bob]", { hasText: "4 commandes, dernière activité à l'instant" }).waitFor();
+  step("mains levées dans l'ordre, échecs de suite signalés");
+
+  const say = async (button, text) => {
+    await button.click();
+    await teacher.fill("#say textarea", text);
+    await teacher.click("#say .primary");
+    await teacher.locator("#say").waitFor({ state: "hidden" });
+  };
+  await say(teacher.locator("#say-all"), "Passez à la <b>page 3</b>");
+  await say(teacher.locator("[data-student=Bob]").getByRole("button", { name: "Écrire" }), "Bob, relis la consigne 2");
+  await bob.locator("#messages li", { hasText: "relis la consigne 2" }).waitFor();
+  assert.equal(await bob.locator("#messages li").count(), 2);
+  assert.match(await alice.locator("#messages").innerText(), /Passez à la <b>page 3<\/b>/); // texte, jamais du HTML
+  await alice.reload();
+  await ready(alice);
+  assert.equal(await alice.locator("#messages li").count(), 1); // pas encore lu : toujours là
+  await alice.getByRole("button", { name: "J'ai lu" }).click();
+  // Un étudiant ne peut ni écrire à la classe, ni baisser la main d'un autre ; un destinataire inconnu n'est pas « tous ».
+  await alice.click("#hand");
+  await bob.evaluate(() => [{ t: "say", s: null, text: "faux" }, { t: "lower", s: 1 }].forEach(window.envoyer));
+  await teacher.evaluate((code) => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://${location.host}/api/rooms/${code}/ws/teacher`);
+    ws.onopen = () => {
+      for (const s of [999, undefined, "1"]) ws.send(JSON.stringify({ t: "say", s, text: "égaré" }));
+      setTimeout(() => resolve(ws.close()), 1000);
+    };
+  }), room);
+  await alice.reload();
+  await ready(alice);
+  assert.equal(await alice.locator("#messages li").count(), 0);
+  await alice.locator("#hand", { hasText: "Baisser la main" }).click();
+  for (const text of ["page 3", "consigne 2"]) await bob.locator("#messages li", { hasText: text }).getByRole("button").click();
+  step("messages : classe, un seul étudiant, lus une fois, envois falsifiés refusés");
 
   // Hors TP noté : les fichiers sont demandés aux étudiants connectés.
   const before = await download(teacher, teacher.locator("#export"), "travaux-libres.zip");
