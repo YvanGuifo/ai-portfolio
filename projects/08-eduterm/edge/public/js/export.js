@@ -4,8 +4,8 @@ import { checkFiles, csv, gunzip, parseFiles, safeName, safePath, zip } from "./
 import { SIZE } from "./config.js";
 import { el } from "./ui.js";
 
-const stamp = (ts) => (ts ? new Date(ts).toLocaleString("fr-FR").replace(",", "") : "");
-const file = (title) => safeName(title.normalize("NFC")).replace(/\s+/g, "-");
+export const stamp = (ts) => (ts ? new Date(ts).toLocaleString("fr-FR").replace(",", "") : "");
+export const file = (title) => safeName(title.normalize("NFC")).replace(/\s+/g, "-");
 
 export function save(blob, name) {
   const url = URL.createObjectURL(blob);

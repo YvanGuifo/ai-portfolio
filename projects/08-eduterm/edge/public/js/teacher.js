@@ -2,7 +2,9 @@ import { gzip } from "./archive.js";
 import { exportReplay, exportWork, presence, savePresence } from "./export.js";
 import { attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, validMinutes } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
-import { $, connect, countdown, el, showState, terminal } from "./ui.js";
+import { setupCourses } from "./courses.js";
+import { setupNotes } from "./notes.js";
+import { $, connect, countdown, el, post, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const cards = new Map();
@@ -109,7 +111,8 @@ function roster(message) {
   $("title").textContent = message.title;
   exam(message);
   $("empty").hidden = message.students.length > 0;
-  $("tools").hidden = !message.students.length;
+  // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
+  for (const id of ["say-all", "presence", "grades", "export"]) $(id).hidden = !message.students.length;
   for (const student of message.students) {
     const card = cards.get(student.id) ?? createCard(student);
     if (card.run !== student.run) {
@@ -217,6 +220,7 @@ function createCard({ id, name, matricule }) {
     raised: el("span", { className: "badge hand", textContent: "main levée", hidden: true }),
     lower: el("button", { textContent: "Baisser la main", hidden: true }),
     write: el("button", { textContent: "Écrire" }),
+    grade: el("button", { textContent: "Noter" }),
     why: el("span", { className: "dim" }),
     commands: el("ol", { className: "list" }),
     alerts: el("ul", { className: "list" }),
@@ -231,7 +235,7 @@ function createCard({ id, name, matricule }) {
     "section",
     { className: "panel card" },
     el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.raised, card.state, card.badge),
-    el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.save, card.reset),
+    el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.grade, card.save, card.reset),
     card.progress,
     el("div", { className: "window" }, card.screen),
     el(
@@ -254,6 +258,7 @@ function createCard({ id, name, matricule }) {
   card.lower.addEventListener("click", () => link.send({ t: "lower", s: id }));
   card.write.addEventListener("click", () => write(card));
   card.verify.addEventListener("click", () => verify(card));
+  card.grade.addEventListener("click", () => review(card));
   card.save.addEventListener("click", () => exportAll([card]));
   card.reset.addEventListener("click", () => {
     if (confirm(`Redonner une machine neuve à ${name} ? Ses fichiers actuels seront perdus.`))
@@ -369,17 +374,34 @@ $("export").addEventListener("click", () => exportAll([...cards.values()]));
 // ------------------------------------------------------------------ vérification
 let current = null;
 
-async function verify(card) {
-  const check = {};
+let reviewed = null; // étudiant dont le travail est ouvert
+setupCourses(room);
+const notes = setupNotes(room, (id) => review(cards.get(id)));
+
+/** Ouvre le travail d'un étudiant pour le noter ; la relecture, plus longue, est lancée à la demande. */
+async function review(card) {
+  reviewed = card;
   await closeVerify();
-  current = check;
-  const status = (text) => current === check && ($("v-status").textContent = text);
-  const line = (text) => $("v-list").append(el("li", { textContent: text }));
-  $("v-title").textContent = `Vérification : ${card.name}`;
+  if (reviewed !== card) return;
+  $("v-title").textContent = `Travail : ${card.name}`;
+  $("v-status").textContent = "Lance la vérification pour rejouer ses touches et explorer sa machine.";
+  $("v-run").hidden = false;
   $("v-save").hidden = true;
   $("v-list").replaceChildren();
   $("v-term").replaceChildren();
-  $("verify").showModal();
+  if (!$("verify").open) $("verify").showModal();
+  $("verify").scrollTop = 0;
+  notes.show(card.id);
+}
+
+async function verify(card) {
+  const check = {};
+  if (reviewed !== card) await review(card);
+  if (reviewed !== card) return;
+  current = check;
+  $("v-run").hidden = true;
+  const status = (text) => current === check && ($("v-status").textContent = text);
+  const line = (text) => $("v-list").append(el("li", { textContent: text }));
   try {
     status("Lecture du journal…");
     const response = await fetch(`/api/rooms/${room}/log/${card.id}`);
@@ -417,6 +439,7 @@ async function verify(card) {
         : "Conforme : la relecture redonne les mêmes fichiers et les mêmes commandes. Le terminal ci-dessous contient ce résultat, tu peux l'explorer.",
     );
     $("v-status").dataset.result = differences ? "ecart" : "conforme";
+    if (log.files) await post(`/api/rooms/${room}/check/${card.id}`, { run: log.run, result: differences ? "ecart" : "conforme" }).catch(() => line("Ce résultat n'a pas pu être enregistré dans le tableau des notes."));
     // Copie prise maintenant : l'enseignant peut ensuite modifier la machine en l'explorant.
     const work = [await check.machine.files(), await gzip(new Blob(shown))];
     if (current !== check) return;
@@ -436,4 +459,9 @@ async function closeVerify() {
   await machine?.destroy();
 }
 $("v-close").addEventListener("click", () => $("verify").close());
-$("verify").addEventListener("close", closeVerify);
+$("v-run").addEventListener("click", () => verify(reviewed));
+$("verify").addEventListener("close", () => {
+  notes.flush();
+  reviewed = null;
+  closeVerify();
+});

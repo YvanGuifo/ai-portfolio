@@ -22,6 +22,9 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   bloqué. Chaque écran affiche aussi le nombre de commandes et la dernière activité, mais pas de score.
 - **Écrire** à toute la classe ou à un seul étudiant (500 caractères au plus). Un absent voit les messages en se
   connectant (les 5 derniers). Les messages restent enregistrés avec la séance ; l'étudiant ne peut pas répondre.
+- **Cours** : jusqu'à 10 documents par séance, PDF (20 Mo chacun, 60 Mo en tout) ou page web en https. L'étudiant les
+  lit à côté de son terminal, dans un panneau dont il règle la taille. Un site qui refuse d'être intégré s'ouvre dans un
+  onglet. Pendant un TP noté, le relais ne donne que les documents que l'enseignant a autorisés.
 - **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
   ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
   déconnexion, ou de touches envoyées en décalage ou après la fin.
@@ -31,6 +34,14 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Vérifier** : son navigateur rejoue les touches de l'étudiant dans la même machine Linux, puis
   compare les commandes et les fichiers. Le résultat à noter est celui de cette relecture.
 
+- **Noter** : la fiche d'un étudiant s'ouvre à côté de son travail, que l'enseignant peut vérifier et explorer.
+  Chaque critère reçoit un niveau de 0 à 3 et vaut points × niveau / 3. Rien n'est noté automatiquement, et la note
+  n'apparaît que si tous les critères sont remplis. La fiche s'enregistre au fil de la saisie.
+- **Notes** : tableau de la classe, moyenne, médiane, export CSV pour Excel, et grille modifiable (critères, points,
+  description des niveaux). La grille proposée donne 9 points au livrable et 11 à la compréhension ; l'éditeur montre
+  ce qu'obtiendrait un excellent travail que l'étudiant ne sait pas expliquer. La dernière grille enregistrée est
+  reprise pour la séance suivante. Il y a une seule note par étudiant et par séance : un second TP noté dans la même
+  séance la remplacerait. Les étudiants ne voient ni leur note, ni le commentaire.
 - **Liste de présence** : matricule et nom déclarés, première connexion, dernière déconnexion, durée de
   connexion, heure de remise. Export CSV pour Excel. Un étudiant jamais venu n'y figure pas.
 - **Exporter les travaux** : un ZIP avec un dossier par étudiant (commandes, texte du terminal, fichiers de
@@ -63,7 +74,7 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
 - Après 30 essais ratés, un compte refuse toute nouvelle connexion pendant 15 minutes. Une personne qui connaît
   l'identifiant peut donc bloquer la connexion, mais pas déconnecter un enseignant déjà connecté.
 - Toute personne qui a le code enseignant peut créer un compte ; elle ne voit que ses propres séances.
-- Noms, matricules et travaux restent enregistrés chez Cloudflare, sans suppression automatique.
+- Noms, matricules, travaux, notes et commentaires restent enregistrés chez Cloudflare, sans suppression automatique.
 
 ## Essayer en local
 
@@ -77,6 +88,7 @@ npm run dev                      # http://localhost:8787
 npm test                         # règles du journal, des exports et des comptes
 node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
+node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
 
 ## Mettre en ligne
@@ -110,8 +122,11 @@ même image, et chaque construction en produit une nouvelle.
     40 × (900 envois + 720 commandes) = 64 800 lignes, donc un seul TP par jour ;
   - hypothèse de 30 % du temps à taper et 100 commandes par étudiant : 40 × 370 = 14 800 lignes, soit 6 TP.
   Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
+- Un étudiant peut avoir téléchargé un cours avant le TP noté, ou le lire sur un autre appareil : EduTerm ne le voit pas.
+- Les PDF s'affichent avec le lecteur du navigateur. Sans lecteur intégré (souvent sur téléphone), il reste « Ouvrir
+  dans un onglet ». Les documents sont propres à chaque séance : il faut les ajouter à nouveau pour la suivante.
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
-- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
+- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
 
 ## Licences
 

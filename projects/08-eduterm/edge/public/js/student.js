@@ -1,6 +1,7 @@
 import { gzip } from "./archive.js";
 import { formatLeft, isPaste } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
+import { setupReader } from "./reader.js";
 import { $, connect, countdown, el, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
@@ -10,12 +11,15 @@ const KEYS_EVERY = 8000; // chaque envoi écrit une ligne, et le quota gratuit e
 const main = document.querySelector("main");
 const term = terminal($("term"), () => {
   const style = getComputedStyle(main);
+  const beside = !$("course").hidden && matchMedia("(min-width: 60.01rem)").matches; // cours à côté, et non au-dessus
   return {
-    width: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24,
+    width: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24 - (beside ? $("course").offsetWidth + 16 : 0),
     height: innerHeight - document.querySelector("header").offsetHeight - 160,
     max: 22,
   };
 });
+
+const showCourses = setupReader(room, () => term.focus());
 
 let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
 let pending = [];
@@ -86,6 +90,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
   onText(message) {
     if (message.t === "hello") return hello(message);
     if (message.t === "hand") return hand(message.hand);
+    if (message.t === "courses") return showCourses(message.courses);
     if (message.t === "message") return announce(message);
     if (message.t === "sync") return sendScreen(true);
     if (message.t === "watch") return void (watched = message.on);
@@ -110,6 +115,7 @@ async function hello(message) {
   $("control").hidden = !message.control;
   hand(message.hand);
   message.messages.forEach(announce);
+  showCourses(message.courses);
   clock(message.submitted || message.closing ? null : message.ends, message.now);
   if (session?.run === message.run) {
     session.batches = session.batches.filter((b) => b.seq >= message.next);

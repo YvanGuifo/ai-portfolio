@@ -1,5 +1,7 @@
 // Point d'entrée du relais : comptes de séance (cookies) et aiguillage vers la classe concernée.
 import { cleanLogin, validProof } from "../public/js/account.js";
+import { MAX_PDF, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
+import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { validMinutes, validStart } from "../public/js/journal.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
@@ -19,8 +21,8 @@ function readCookie(request, name) {
   return found?.slice(name.length + 1) ?? "";
 }
 
-async function body(request) {
-  if (Number(request.headers.get("Content-Length") ?? 0) > 10_000) return {};
+async function body(request, max = 10_000) {
+  if (Number(request.headers.get("Content-Length") ?? 0) > max) return {};
   try {
     const value = await request.json();
     return value && typeof value === "object" ? value : {};
@@ -95,6 +97,61 @@ export default {
       return result ? json(result) : json({ error: "accès refusé" }, 403);
     }
 
+    if (action === "courses") {
+      if (request.method === "GET") {
+        const list = await target.courses(teacherToken);
+        return list ? json(list) : json({ error: "accès refusé" }, 403);
+      }
+      if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
+      // Le droit est vérifié avant de lire le fichier ou de contacter un site.
+      if (!(await target.owns(teacherToken))) return json({ error: "accès refusé" }, 403);
+      const result = await addCourse(request, target, teacherToken, url);
+      return result.error ? json({ error: result.error }, result.status) : json({}, 201);
+    }
+
+    if (action === "course" && student) {
+      if (request.method === "GET") {
+        const { data, status } = await target.course(teacherToken, readCookie(request, `s_${room}`), Number(student));
+        if (!data) return json({ error: "document indisponible" }, status);
+        return new Response(data, {
+          headers: {
+            "Content-Type": "application/pdf", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "frame-ancestors 'self'", "Cache-Control": "private, no-store",
+          },
+        });
+      }
+      const { exam, remove } = await body(request);
+      const done = await target.changeCourse(teacherToken, Number(student), { exam: exam === true, remove: remove === true });
+      return done ? json({}) : json({ error: "accès refusé" }, 403);
+    }
+
+    if (action === "grades" && !student) {
+      if (request.method === "GET") {
+        const result = await target.grades(teacherToken);
+        if (!result) return json({ error: "accès refusé" }, 403);
+        return json({ ...result, saved: Boolean(result.grid), grid: result.grid ?? (await (await space(env, teacherToken)).grid()) });
+      }
+      if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
+      const grid = cleanGrid((await body(request, 40_000)).grid);
+      if (!grid) return json({ error: "grille invalide" }, 400);
+      if (!(await target.saveGrid(teacherToken, grid))) return json({ error: "accès refusé" }, 403);
+      await (await space(env, teacherToken)).saveGrid(grid);
+      return json({});
+    }
+
+    if (request.method === "POST" && action === "grades") {
+      const { levels, comment } = await body(request);
+      if (typeof comment !== "string" || comment.length > MAX_COMMENT) return json({ error: "commentaire invalide" }, 400);
+      const result = await target.saveMark(teacherToken, Number(student), levels, comment.trim());
+      return result.error ? json({ error: result.error }, result.status) : json({});
+    }
+
+    if (request.method === "POST" && action === "check") {
+      const { run, result } = await body(request);
+      if (!Number.isInteger(run) || (result !== "conforme" && result !== "ecart")) return json({ error: "résultat invalide" }, 400);
+      return (await target.saveCheck(teacherToken, Number(student), run, result)) ? json({}) : json({ error: "accès refusé" }, 403);
+    }
+
     if (action === "work" && (kind === "files" || kind === "screen")) {
       if (request.method === "GET") {
         const { data, status } = await target.work(teacherToken, Number(student), kind);
@@ -118,6 +175,37 @@ export default {
     return json({ error: "introuvable" }, 404);
   },
 };
+
+async function addCourse(request, target, token, url) {
+  if (request.headers.get("Content-Type") !== "application/pdf") {
+    const data = await body(request);
+    const href = cleanUrl(data.url, url.host);
+    if (!href) return { error: "adresse refusée : il faut un autre site, en https", status: 400 };
+    return target.addCourse(token, { name: cleanName(data.name) || new URL(href).hostname, url: href, embed: await embeddable(href, url.origin), exam: data.exam === true });
+  }
+  const size = Number(request.headers.get("Content-Length"));
+  if (!size || size > MAX_PDF) return { error: "le PDF doit peser 20 Mo au plus", status: 413 };
+  const pdf = await request.arrayBuffer();
+  if (pdf.byteLength > MAX_PDF || !isPdf(new Uint8Array(pdf))) return { error: "ce fichier n'est pas un PDF", status: 400 };
+  let name = "";
+  try {
+    name = cleanName(decodeURIComponent(request.headers.get("X-Name") ?? ""));
+  } catch {
+    // nom illisible : nom par défaut
+  }
+  return target.addCourse(token, { name: name || "Cours", pdf, embed: true, exam: request.headers.get("X-Exam") === "1" });
+}
+
+/** Sans réponse du site, on tente l'affichage : l'étudiant garde le lien vers un onglet. */
+async function embeddable(href, origin) {
+  try {
+    const response = await fetch(href, { signal: AbortSignal.timeout(5000) });
+    await response.body?.cancel();
+    return framable(response.headers, origin);
+  } catch {
+    return true;
+  }
+}
 
 const stub = (env, id) => env.ROOMS.get(env.ROOMS.idFromName(id));
 const space = async (env, token) => env.TEACHERS.get(env.TEACHERS.idFromName(await hashToken(token)));

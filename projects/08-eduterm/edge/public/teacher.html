@@ -11,7 +11,7 @@
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div></div>
 <main><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" class="panel" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
-<div id="tools" class="actions" hidden><button id="say-all" class="primary">Écrire à la classe</button><button id="presence">Liste de présence</button><button id="export">Exporter les travaux</button><span id="export-state" class="dim" role="status"></span></div><div id="grid"></div></main>
+<div id="tools" class="actions"><button id="say-all" class="primary" hidden>Écrire à la classe</button><button id="course-manage">Cours</button><button id="presence" hidden>Liste de présence</button><button id="grades" hidden>Notes</button><button id="export" hidden>Exporter les travaux</button><span id="export-state" class="dim" role="status"></span><span id="notes-state" class="error" role="alert"></span></div><div id="grid"></div></main>
 <dialog id="start" aria-labelledby="start-title"><form method="dialog">
 <h2 id="start-title">Démarrer un TP noté</h2>
 <fieldset><legend>Durée</legend><div class="choices" id="choices"></div>
@@ -26,8 +26,38 @@
 <p id="say-note" class="dim"></p><p class="error" role="alert"></p>
 <div class="actions"><button class="primary">Envoyer</button><button id="say-close" type="button">Annuler</button></div>
 </form></dialog>
+<dialog id="courses" aria-labelledby="c-title"><div class="card-head"><h2 id="c-title">Cours de la séance</h2><span class="grow"></span><button id="c-close">Fermer</button></div>
+<p id="c-none" class="dim">Aucun document pour l'instant.</p><ul id="c-list"></ul>
+<form><h3>Ajouter un document</h3>
+<label>Fichier PDF, 20 Mo au plus<input name="file" type="file" accept="application/pdf,.pdf"></label>
+<label>Ou adresse web<input name="url" type="text" inputmode="url" placeholder="https://" maxlength="2000"></label>
+<label>Nom affiché aux étudiants, facultatif<input name="name" maxlength="80"></label>
+<label class="tick"><input name="exam" type="checkbox">Disponible aussi pendant un TP noté</label>
+<p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
+<button id="c-add" class="primary">Ajouter</button></form>
+<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p></dialog>
 <dialog id="attendance" aria-labelledby="a-title"><div class="card-head"><h2 id="a-title">Liste de présence</h2><span class="grow"></span><button id="a-save" class="primary">Exporter en CSV</button><button id="a-close">Fermer</button></div>
 <div class="table"><table><thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Arrivée</th><th scope="col">Départ</th><th scope="col">Connecté</th><th scope="col">TP noté</th></tr></thead><tbody id="a-rows"></tbody></table></div>
 <p class="dim">Le nom et le matricule sont déclarés par l'étudiant, ils ne sont pas vérifiés. Un étudiant qui n'est jamais venu n'apparaît pas.</p></dialog>
-<dialog id="verify"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div></dialog>
+<dialog id="verify" aria-labelledby="v-title"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-run">Vérifier ce travail</button><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><div class="review"><div class="replay"><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div></div>
+<div><p id="m-problem" class="error" role="alert"></p><form id="mark" hidden>
+<p class="big" id="m-total" role="status"></p><p id="m-zones" class="dim"></p>
+<div id="m-criteria"></div>
+<label>Commentaire, visible par toi seul<textarea name="comment" rows="3" maxlength="1000"></textarea></label>
+<p id="m-state" role="status"></p>
+<div class="actions"><button id="m-retry" type="button" class="primary" hidden>Réessayer</button><button id="m-next" type="button">Étudiant suivant</button><button id="m-clear" type="button">Effacer la note</button></div>
+</form></div></div></dialog>
+<dialog id="notes" aria-labelledby="t-title"><div class="card-head"><h2 id="t-title">Notes</h2><span class="grow"></span><button id="t-grid">Modifier la grille</button><button id="t-save" class="primary">Exporter en CSV</button><button id="t-close">Fermer</button></div>
+<p id="t-stats"></p>
+<div class="table"><table><thead><tr id="t-head"></tr></thead><tbody id="t-rows"></tbody></table></div>
+<p class="dim">Une seule note par étudiant et par séance. Les étudiants ne voient ni leur note, ni ton commentaire. Le matricule est déclaré par l'étudiant : contrôle-le avant de reporter les notes.</p></dialog>
+<dialog id="grid-edit" aria-labelledby="g-title"><form>
+<h2 id="g-title">Grille de notation</h2>
+<p class="dim">Chaque critère reçoit un niveau de 0 à 3 et vaut points × niveau / 3. Changer la grille recalcule les notes déjà données. Elle sera proposée pour tes prochaines séances.</p>
+<ol id="g-rows"></ol>
+<button id="g-add" type="button">Ajouter un critère</button>
+<ul id="g-check" class="list" aria-label="Contrôle de la grille"></ul>
+<p id="g-error" class="error" role="alert"></p>
+<div class="actions"><button id="g-save" class="primary">Enregistrer la grille</button><button id="g-close" type="button">Annuler</button></div>
+</form></dialog>
 </body></html>

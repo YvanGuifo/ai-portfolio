@@ -53,6 +53,7 @@ export async function post(path, data) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Requested-With": "eduterm" },
     body: JSON.stringify(data),
+    keepalive: true, // un envoi commencé se termine même si la page se ferme
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error ?? `erreur ${response.status}`);

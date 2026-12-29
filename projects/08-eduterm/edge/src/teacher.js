@@ -19,6 +19,18 @@ export class Teacher extends DurableObject {
     return sql.exec("SELECT id FROM rooms ORDER BY added DESC LIMIT ?", limit).toArray().map((r) => r.id);
   }
 
+  /** Dernière grille enregistrée, proposée pour la séance suivante. */
+  grid() {
+    const { sql } = this.ctx.storage;
+    if (!sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'grid'").toArray().length) return null;
+    return JSON.parse(sql.exec("SELECT data FROM grid").one().data);
+  }
+
+  saveGrid(grid) {
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS grid (id INTEGER PRIMARY KEY, data TEXT)");
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO grid VALUES (1, ?)", JSON.stringify(grid));
+  }
+
   async list(token) {
     const { ROOMS } = this.env;
     const rooms = await Promise.all(
