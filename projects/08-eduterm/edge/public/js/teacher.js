@@ -2,6 +2,7 @@ import { gzip } from "./archive.js";
 import { exportReplay, exportWork, presence, savePresence } from "./export.js";
 import { attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, validMinutes } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
+import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { $, connect, countdown, el, post, showState, terminal } from "./ui.js";
 
@@ -110,7 +111,8 @@ function roster(message) {
   $("title").textContent = message.title;
   exam(message);
   $("empty").hidden = message.students.length > 0;
-  $("tools").hidden = !message.students.length;
+  // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
+  for (const id of ["say-all", "presence", "grades", "export"]) $(id).hidden = !message.students.length;
   for (const student of message.students) {
     const card = cards.get(student.id) ?? createCard(student);
     if (card.run !== student.run) {
@@ -373,6 +375,7 @@ $("export").addEventListener("click", () => exportAll([...cards.values()]));
 let current = null;
 
 let reviewed = null; // étudiant dont le travail est ouvert
+setupCourses(room);
 const notes = setupNotes(room, (id) => review(cards.get(id)));
 
 /** Ouvre le travail d'un étudiant pour le noter ; la relecture, plus longue, est lancée à la demande. */

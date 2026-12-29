@@ -4,6 +4,7 @@
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
 import { cleanMessage, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { MAX_COURSES } from "../public/js/course.js";
 import { cleanLevels } from "../public/js/grades.js";
 import { hashToken } from "./secrets.js";
 
@@ -19,6 +20,12 @@ const VISITS_AND_WORKS = `
   CREATE TABLE works (student INTEGER, run INTEGER, kind TEXT, data BLOB, PRIMARY KEY (student, run, kind));`;
 // student NULL : message à toute la classe.
 const MESSAGES = "CREATE TABLE messages (id INTEGER PRIMARY KEY, ts INTEGER, student INTEGER, text TEXT);";
+// AUTOINCREMENT : le numéro d'un document retiré ne resservira pas.
+const COURSES = `
+  CREATE TABLE courses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT, embed INTEGER, exam INTEGER, size INTEGER);
+  CREATE TABLE course_parts (course INTEGER, part INTEGER, data BLOB, PRIMARY KEY (course, part));`;
+const PART = 256 * 1024; // un PDF est rangé et envoyé en morceaux : toute la classe peut l'ouvrir en même temps
+const MAX_COURSE_BYTES = 60 * 1024 * 1024;
 const MARKS = "CREATE TABLE marks (student INTEGER PRIMARY KEY, run INTEGER, levels TEXT, comment TEXT);";
 
 export class Room extends DurableObject {
@@ -36,6 +43,7 @@ export class Room extends DurableObject {
         this.sql.exec(`ALTER TABLE students ADD COLUMN hand INTEGER; ${MESSAGES}`);
       if (!columns.includes("grid"))
         this.sql.exec(`ALTER TABLE room ADD COLUMN grid TEXT; ALTER TABLE runs ADD COLUMN checked TEXT; ${MARKS}`);
+      if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'courses'")) this.sql.exec(COURSES);
     }
   }
 
@@ -90,6 +98,7 @@ export class Room extends DurableObject {
         ${VISITS_AND_WORKS}
         ${MESSAGES}
         ${MARKS}
+        ${COURSES}
       `);
     });
     this.sql.exec(
@@ -204,6 +213,73 @@ export class Room extends DurableObject {
       };
     });
     return { title, students };
+  }
+
+  // ------------------------------------------------------------- documents de cours
+  /** Ce que les étudiants peuvent ouvrir maintenant : pendant un TP noté, seulement les documents autorisés. */
+  #courses(all = false) {
+    return this.#all("SELECT * FROM courses WHERE ? OR exam = 1 ORDER BY id", Number(all || !this.#room().graded)).map((c) => ({
+      ...c,
+      embed: Boolean(c.embed),
+      exam: Boolean(c.exam),
+    }));
+  }
+
+  #sendCourses() {
+    const message = JSON.stringify({ t: "courses", courses: this.#courses() });
+    for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, message);
+  }
+
+  async courses(token) {
+    return (await this.#isTeacher(token)) ? this.#courses(true) : null;
+  }
+
+  async addCourse(token, { name, url = null, pdf = null, embed, exam }) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    const { n, bytes } = this.#one("SELECT count(*) AS n, coalesce(sum(size), 0) AS bytes FROM courses");
+    const size = pdf?.byteLength ?? 0;
+    if (n >= MAX_COURSES) return { error: `${MAX_COURSES} documents au plus par séance`, status: 409 };
+    if (bytes + size > MAX_COURSE_BYTES) return { error: "60 Mo de PDF au plus par séance", status: 409 };
+    this.ctx.storage.transactionSync(() => {
+      const { id } = this.#one(
+        "INSERT INTO courses (name, url, embed, exam, size) VALUES (?, ?, ?, ?, ?) RETURNING id",
+        name, url, Number(embed), Number(exam), size,
+      );
+      for (let part = 0; part * PART < size; part += 1)
+        this.sql.exec("INSERT INTO course_parts VALUES (?, ?, ?)", id, part, pdf.slice(part * PART, (part + 1) * PART));
+    });
+    this.#sendCourses();
+    return {};
+  }
+
+  async changeCourse(token, id, { exam, remove }) {
+    if (!(await this.#isTeacher(token))) return false;
+    if (remove) {
+      this.sql.exec("DELETE FROM courses WHERE id = ?", id);
+      this.sql.exec("DELETE FROM course_parts WHERE course = ?", id);
+    } else this.sql.exec("UPDATE courses SET exam = ? WHERE id = ?", Number(exam), id);
+    this.#sendCourses();
+    return true;
+  }
+
+  async course(teacherToken, studentToken, id) {
+    const teacher = await this.#isTeacher(teacherToken);
+    const digest = studentToken ? await hashToken(studentToken) : "";
+    if (!teacher && !(this.#exists() && this.#one("SELECT 1 FROM students WHERE token = ?", digest))) return { status: 403 };
+    const found = this.#courses(teacher).find((c) => c.id === id && !c.url);
+    if (!found) return { status: 404 };
+    let part = 0;
+    const data = new ReadableStream({
+      type: "bytes",
+      pull: (controller) => {
+        const row = this.#one("SELECT data FROM course_parts WHERE course = ? AND part = ?", id, part);
+        if (row) controller.enqueue(new Uint8Array(row.data));
+        else if (part * PART < found.size) return controller.error(new Error("document retiré"));
+        else controller.close();
+        part += 1;
+      },
+    });
+    return { data };
   }
 
   async grades(token) {
@@ -356,6 +432,7 @@ export class Room extends DurableObject {
       control: this.#controlled(id),
       hand,
       messages: this.#all("SELECT id, ts, text FROM messages WHERE student IS NULL OR student = ? ORDER BY id DESC LIMIT 5", id).reverse(),
+      courses: this.#courses(),
     });
   }
 
@@ -658,6 +735,7 @@ export class Room extends DurableObject {
         this.#toStudent(id, { t: "finish" });
       }
     }
+    this.#sendCourses();
     this.#toTeachers(this.#roster());
   }
 

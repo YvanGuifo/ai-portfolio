@@ -1,11 +1,10 @@
 // Essai complet : 1 enseignant, 2 étudiants, dont un qui contourne le journal des touches.
 // Prérequis : npm run build, et Playwright avec Chromium. Usage : npm run e2e
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { start } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PORT = Number(process.env.E2E_PORT ?? 8798);
@@ -13,22 +12,7 @@ const BASE = `http://localhost:${PORT}`;
 const CODE = "code-local-de-test";
 mkdirSync("e2e/out", { recursive: true });
 
-const state = mkdtempSync(join(tmpdir(), "eduterm-"));
-const server = spawn(
-  "npx",
-  ["wrangler", "dev", "--port", String(PORT), "--inspector-port", String(PORT + 100), "--var", `CREATE_CODE:${CODE}`, "--persist-to", state],
-  { detached: true, stdio: ["ignore", "pipe", "pipe"] },
-);
-let serverLog = "";
-await new Promise((resolve, reject) => {
-  const read = (chunk) => {
-    serverLog += chunk;
-    if (serverLog.includes("Ready on")) resolve();
-  };
-  server.stdout.on("data", read);
-  server.stderr.on("data", read);
-  setTimeout(() => reject(new Error(serverLog)), 30_000).unref();
-});
+const server = await start(PORT, CODE);
 
 const started = Date.now();
 const step = (text) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)} s  ${text}`);
@@ -519,5 +503,5 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
-  process.kill(-server.pid, "SIGTERM");
+  server.stop();
 }

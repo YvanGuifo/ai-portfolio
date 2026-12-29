@@ -22,6 +22,9 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   bloqué. Chaque écran affiche aussi le nombre de commandes et la dernière activité, mais pas de score.
 - **Écrire** à toute la classe ou à un seul étudiant (500 caractères au plus). Un absent voit les messages en se
   connectant (les 5 derniers). Les messages restent enregistrés avec la séance ; l'étudiant ne peut pas répondre.
+- **Cours** : jusqu'à 10 documents par séance, PDF (20 Mo chacun, 60 Mo en tout) ou page web en https. L'étudiant les
+  lit à côté de son terminal, dans un panneau dont il règle la taille. Un site qui refuse d'être intégré s'ouvre dans un
+  onglet. Pendant un TP noté, le relais ne donne que les documents que l'enseignant a autorisés.
 - **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
   ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
   déconnexion, ou de touches envoyées en décalage ou après la fin.
@@ -85,6 +88,7 @@ npm run dev                      # http://localhost:8787
 npm test                         # règles du journal, des exports et des comptes
 node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
+node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
 
 ## Mettre en ligne
@@ -118,8 +122,11 @@ même image, et chaque construction en produit une nouvelle.
     40 × (900 envois + 720 commandes) = 64 800 lignes, donc un seul TP par jour ;
   - hypothèse de 30 % du temps à taper et 100 commandes par étudiant : 40 × 370 = 14 800 lignes, soit 6 TP.
   Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
+- Un étudiant peut avoir téléchargé un cours avant le TP noté, ou le lire sur un autre appareil : EduTerm ne le voit pas.
+- Les PDF s'affichent avec le lecteur du navigateur. Sans lecteur intégré (souvent sur téléphone), il reste « Ouvrir
+  dans un onglet ». Les documents sont propres à chaque séance : il faut les ajouter à nouveau pour la suivante.
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
-- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
+- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
 
 ## Licences
 

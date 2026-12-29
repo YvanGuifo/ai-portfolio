@@ -4,12 +4,13 @@
 <body class="student">
 <header><a class="brand" href="/">EduTerm</a><div class="who"><h1 id="title"></h1><span id="name"></span></div><span class="grow"></span>
 <div id="clock" class="clock" hidden><span>Temps restant</span><strong id="left" role="timer"></strong></div>
-<span id="mode" class="badge warn" hidden>TP noté</span><span id="net" class="badge" role="status">connexion…</span><button id="hand" hidden>Appeler l'enseignant</button><button id="submit" class="primary" hidden>Rendre le TP</button></header>
+<span id="mode" class="badge warn" hidden>TP noté</span><span id="net" class="badge" role="status">connexion…</span><button id="course-open" hidden>Voir le cours</button><button id="hand" hidden>Appeler l'enseignant</button><button id="submit" class="primary" hidden>Rendre le TP</button></header>
 <main>
 <p id="control" class="banner" role="status" hidden>L'enseignant a pris la main sur ton terminal.</p>
 <p id="notice" class="banner" role="status">Chargement de Linux…</p>
 <p id="warning" class="banner urgent" role="alert" hidden></p>
 <p id="raised" class="banner" role="status" hidden></p>
 <ul id="messages" aria-live="polite" aria-label="Messages de l'enseignant"></ul>
-<div class="window"><div id="term" class="term"></div><div id="boot"><progress id="load" max="1" aria-label="Chargement de Linux"></progress></div></div>
+<div class="desk"><section id="course" aria-label="Cours" hidden><div class="course-head"><label>Document<select id="course-list"></select></label><a id="course-tab" class="button" target="_blank" rel="noreferrer">Ouvrir dans un onglet</a></div><div id="course-view"></div></section>
+<div class="window"><div id="term" class="term"></div><div id="boot"><progress id="load" max="1" aria-label="Chargement de Linux"></progress></div></div></div>
 <p class="dim">Ton écran et tes touches sont transmis à l'enseignant pendant la séance.</p></main></body></html>
