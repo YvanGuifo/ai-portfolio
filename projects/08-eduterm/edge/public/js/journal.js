@@ -105,6 +105,15 @@ export function pauseBefore(event, previous) {
 export const isNewCommand = (previous, record) => record.n > 0 && record.n !== previous?.n;
 
 /** Une frappe produit un ou deux caractères ; un bloc de texte vient d'un collage ou d'un script. */
+/** Une sortie de la page plus courte n'est pas signalée : notification, réglage du son, rechargement. */
+export const AWAY_MS = 2000;
+
+/** Durée lisible : 45 s, 3 min 20 s. */
+export function duration(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
 export function isPaste(data) {
   if (data.startsWith("\x1b") && !data.startsWith("\x1b[200~")) return false;
   return [...data].length >= 12;

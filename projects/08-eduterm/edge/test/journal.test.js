@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  duration,
   Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState,
 } from "../public/js/journal.js";
 
@@ -171,4 +172,11 @@ test("un message vide, trop long ou qui n'est pas du texte est refusé", () => {
   assert.equal(cleanMessage("  Page 3\n"), "Page 3");
   assert.equal(cleanMessage("a".repeat(500)).length, 500);
   for (const bad of ["", "   ", "a".repeat(501), null, undefined, 3, { length: 2 }]) assert.equal(cleanMessage(bad), "");
+});
+
+test("durée d'une sortie de la page", () => {
+  assert.equal(duration(-5), "0 s");
+  assert.equal(duration(59_400), "59 s");
+  assert.equal(duration(59_600), "1 min 0 s");
+  assert.equal(duration(200_000), "3 min 20 s");
 });

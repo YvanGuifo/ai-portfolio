@@ -3,12 +3,13 @@
 // Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
-import { cleanMessage, eraseTime, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { AWAY_MS, cleanMessage, duration, eraseTime, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 import { MAX_COURSES } from "../public/js/course.js";
 import { cleanLevels } from "../public/js/grades.js";
 import { hashToken } from "./secrets.js";
 
 const MAX_STUDENTS = 80;
+const MAX_TRAIL = 300; // lignes d'alertes et de navigation par étudiant et par machine
 const MAX_MESSAGE = 256 * 1024;
 const LATE_MS = 30_000;
 const DAY_MS = 86_400_000;
@@ -39,6 +40,8 @@ export class Room extends DurableObject {
     this.sql = ctx.storage.sql;
     // Classes créées avant l'ajout de la durée, puis des horaires.
     if (this.#exists()) {
+      if (!this.#one("SELECT 1 FROM pragma_table_info('alerts') WHERE name = 'soft'"))
+        this.sql.exec("ALTER TABLE alerts ADD COLUMN soft INTEGER");
       const columns = this.#all("SELECT name FROM pragma_table_info('room')").map((c) => c.name);
       for (const name of ["began", "ends", "starts", "until", "keep", "erase", "removed", "model"])
         if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
@@ -84,6 +87,11 @@ export class Room extends DurableObject {
     ).n;
   }
 
+  /** Les lignes `soft` renseignent sur la navigation sans compter comme alertes. */
+  #countAlerts(student, run) {
+    return this.#one("SELECT count(*) AS n FROM alerts WHERE student = ? AND run = ? AND soft IS NULL", student, run).n;
+  }
+
   // ------------------------------------------------------------- appels du relais
   /** Un modèle (`model`) est une séance sans étudiants, gardée pour en créer d'autres. */
   async create(token, title, image, starts, until, keep, model = false) {
@@ -101,7 +109,7 @@ export class Room extends DurableObject {
         CREATE TABLE commands (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, record TEXT,
           PRIMARY KEY (student, run, id)) WITHOUT ROWID;
         CREATE TABLE teacher_keys (id INTEGER PRIMARY KEY, student INTEGER, run INTEGER, data TEXT, used INTEGER);
-        CREATE TABLE alerts (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, kind TEXT, detail TEXT,
+        CREATE TABLE alerts (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, kind TEXT, detail TEXT, soft INTEGER,
           PRIMARY KEY (student, run, id)) WITHOUT ROWID;
         ${VISITS_AND_WORKS}
         ${MESSAGES}
@@ -342,7 +350,7 @@ export class Room extends DurableObject {
         last: online ? null : (visits.at(-1)?.gone ?? null),
         minutes: Math.round(spent / 60_000),
         submitted: run.graded ? run.submitted : null,
-        alerts: this.#next("alerts", "id", s.id, run.run),
+        alerts: this.#countAlerts(s.id, run.run),
       };
     });
     return { title, students };
@@ -425,7 +433,7 @@ export class Room extends DurableObject {
       return {
         ...s,
         submitted: run.graded ? run.submitted : null,
-        alerts: this.#next("alerts", "id", s.id, run.run),
+        alerts: this.#countAlerts(s.id, run.run),
         checked: run.checked,
         levels: given ? JSON.parse(given.levels) : {},
         comment: given?.comment ?? "",
@@ -485,6 +493,7 @@ export class Room extends DurableObject {
   }
 
   #leave(who) {
+    if (who?.away) this.#back(who, "page fermée ou réseau coupé après ");
     if (who?.visit) this.sql.exec("UPDATE visits SET gone = ? WHERE id = ? AND gone IS NULL", Date.now(), who.visit);
   }
 
@@ -562,6 +571,47 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** Sortie de la page, déclarée par le navigateur. Une page web ne connaît pas l'adresse ouverte ailleurs. */
+  #away(ws, id, runNumber, on) {
+    const who = ws.deserializeAttachment();
+    if (who.away && (!on || who.away.run !== runNumber)) {
+      this.#back(who, "absent ");
+      delete who.away;
+      this.#toTeachers({ t: "away", s: id, since: null });
+    }
+    const run = on && !who.away && this.#open(id, runNumber);
+    if (run) {
+      const since = Date.now() - AWAY_MS;
+      const kind = on === "fenêtre" ? "autre fenêtre utilisée" : "onglet quitté";
+      who.away = { run: run.run, since, id: this.#trail(id, run, kind, "pas encore revenu", !run.graded) };
+      this.#toTeachers({ t: "away", s: id, since });
+    }
+    ws.serializeAttachment(who);
+  }
+
+  #back({ id: student, away: { run, id, since } }, how) {
+    if (id === null) return;
+    const detail = how + duration(Date.now() - since);
+    this.sql.exec("UPDATE alerts SET detail = ? WHERE student = ? AND run = ? AND id = ?", detail, student, run, id);
+    this.#toTeachers({ t: "back", s: student, run, id, detail });
+  }
+
+  /** Ligne de navigation. Un étudiant qui en envoie sans fin ne doit ni vider le quota, ni le faire en silence. */
+  #trail(student, run, kind, detail, soft) {
+    const n = this.#next("alerts", "id", student, run.run);
+    if (n > MAX_TRAIL) return null;
+    if (n === MAX_TRAIL) {
+      this.#alert(student, run.run, "suivi de navigation plein", "les sorties suivantes ne sont plus notées");
+      return null;
+    }
+    return this.#alert(student, run.run, kind, detail, soft);
+  }
+
+  #reading(id, run, { id: courseId, tab }) {
+    const course = this.#courses().find((c) => c.id === courseId);
+    if (course) this.#trail(id, run, tab === true ? "cours ouvert dans un onglet" : "cours affiché", `${course.name} (${course.url ?? "PDF"})`, true);
+  }
+
   #hello(ws, id) {
     const run = this.#run(id);
     const { title, ends } = this.#room();
@@ -598,11 +648,15 @@ export class Room extends DurableObject {
 
   /** Heure d'arrivée de l'étudiant connecté, sinon rien. */
   #came(id) {
+    return this.#present(id)?.came;
+  }
+
+  #present(id) {
     return this.ctx
       .getWebSockets(`s${id}`)
       .filter((w) => w.readyState === WebSocket.OPEN)
       .map((w) => w.deserializeAttachment())
-      .find((who) => who?.role === "student")?.came;
+      .find((who) => who?.role === "student");
   }
 
   /** Avancée visible sans exercices : commandes tapées, échecs récents, dernière activité. */
@@ -625,11 +679,13 @@ export class Room extends DurableObject {
         ...s,
         ...this.#progress(s.id, run, came),
         online: Boolean(came),
+        away: this.#present(s.id)?.away?.since ?? null,
         run: run.run,
         graded: Boolean(run.graded),
         submitted: run.submitted,
         alerts: this.#all(
-          "SELECT ts, kind, detail FROM alerts WHERE student = ? AND run = ? ORDER BY id DESC LIMIT 50",
+          // Les alertes d'abord : beaucoup de navigation ne doit pas en cacher une.
+          "SELECT * FROM (SELECT id, ts, kind, detail, soft FROM alerts WHERE student = ? AND run = ? ORDER BY soft IS NULL DESC, id DESC LIMIT 100) ORDER BY id DESC",
           s.id,
           run.run,
         ),
@@ -651,18 +707,21 @@ export class Room extends DurableObject {
     for (const ws of this.ctx.getWebSockets(`s${id}`)) this.#send(ws, message);
   }
 
-  #alert(student, run, kind, detail = "") {
+  #alert(student, run, kind, detail = "", soft = false) {
     const ts = Date.now();
+    const id = this.#next("alerts", "id", student, run);
     this.sql.exec(
-      "INSERT INTO alerts (student, run, id, ts, kind, detail) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO alerts (student, run, id, ts, kind, detail, soft) VALUES (?, ?, ?, ?, ?, ?, ?)",
       student,
       run,
-      this.#next("alerts", "id", student, run),
+      id,
       ts,
       kind,
       detail,
+      soft ? 1 : null,
     );
-    this.#toTeachers({ t: "alert", s: student, run, ts, kind, detail });
+    this.#toTeachers({ t: "alert", s: student, run, id, ts, kind, detail, soft: soft ? 1 : null });
+    return id;
   }
 
   webSocketMessage(ws, message) {
@@ -725,11 +784,13 @@ export class Room extends DurableObject {
 
   #fromStudent(ws, id, data) {
     if (data.t === "hand") return this.#hand(id, data.on === true); // possible aussi après la remise
+    if (data.t === "away") return this.#away(ws, id, data.run, data.on); // le retour compte même après la remise
     const run = this.#open(id, data.run);
     if (!run) return;
     if (data.t === "keys") this.#keys(ws, id, run, data);
     else if (data.t === "cmds") this.#commands(id, run, data);
     else if (data.t === "submit") this.#submit(ws, id, run, data);
+    else if (data.t === "course") this.#reading(id, run, data);
   }
 
   #keys(ws, id, run, { seq, events }) {

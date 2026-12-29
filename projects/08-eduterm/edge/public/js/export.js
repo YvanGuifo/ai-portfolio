@@ -76,7 +76,7 @@ Un dossier par étudiant :
   commandes.txt     commandes tapées, avec l'heure de réception
   ecran.txt         texte affiché par son terminal
   fichiers/         contenu de son dossier personnel (fichiers de 1 Mo au plus)
-  a-regarder.txt    alertes et anomalies, s'il y en a
+  a-regarder.txt    alertes, navigation (sorties de la page, cours ouverts) et anomalies, s'il y en a
 
 Ces éléments viennent du navigateur de l'étudiant. Pour un TP noté, le résultat fiable est celui
 du bouton « Vérifier », qui rejoue ses touches. « Exporter cette relecture » enregistre ce résultat.

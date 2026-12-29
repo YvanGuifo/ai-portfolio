@@ -40,6 +40,8 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
     else if (message.t === "hand") hand(message);
     else if (message.t === "said") said();
     else if (message.t === "alert") alertFrom(message);
+    else if (message.t === "back") back(message);
+    else if (message.t === "away") away(cards.get(message.s), message.since);
     else if (message.t === "work" && message.kind === "screen") expected.delete(message.s); // dernier des deux envois
   },
   onBinary(frame) {
@@ -144,8 +146,10 @@ function roster(message) {
     card.state.className = `badge ${student.submitted || student.online ? "ok" : "bad"}`;
     card.count = 0;
     card.alerts.replaceChildren();
+    card.details.clear();
     for (const a of [...student.alerts].reverse()) alertFrom({ s: student.id, run: student.run, ...a });
     showCount(card);
+    away(card, student.away);
   }
   $("n-online").textContent = `${message.students.filter((s) => s.online).length} / ${message.students.length}`;
   $("n-done").textContent = message.students.filter((s) => s.submitted).length;
@@ -239,6 +243,8 @@ function createCard({ id, name, matricule }) {
     why: el("span", { className: "dim" }),
     commands: el("ol", { className: "list" }),
     alerts: el("ul", { className: "list" }),
+    details: new Map(), // numéro d'alerte → texte, complété au retour de l'étudiant
+    out: el("span", { className: "badge warn", hidden: true }),
     screen: el("div", { className: "term" }),
     open: el("button", { textContent: "Agrandir" }),
     control: el("button", { textContent: "Prendre la main", hidden: true }),
@@ -250,7 +256,7 @@ function createCard({ id, name, matricule }) {
   card.node = el(
     "section",
     { className: "panel card" },
-    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.raised, card.state, card.badge),
+    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.raised, card.out, card.state, card.badge),
     el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.grade, card.save, card.reset, card.remove),
     card.progress,
     el("div", { className: "window" }, card.screen),
@@ -258,7 +264,7 @@ function createCard({ id, name, matricule }) {
       "div",
       { className: "details" },
       el("div", {}, el("h2", { textContent: "Commandes déclarées" }), card.commands),
-      el("div", {}, el("h2", { textContent: "Alertes" }), card.alerts),
+      el("div", {}, el("h2", { textContent: "Alertes et navigation" }), card.alerts),
     ),
     card.shown,
   );
@@ -368,12 +374,26 @@ function command({ s, cmd, code, ts }) {
   card.commands.scrollTop = card.commands.scrollHeight;
 }
 
-function alertFrom({ s, run, ts, kind, detail }) {
+function alertFrom({ s, run, id, ts, kind, detail, soft }) {
   const card = cards.get(s);
   if (!card || card.run !== run) return;
-  card.count += 1;
-  card.alerts.prepend(el("li", {}, `${time(ts)} : ${kind}`, detail ? el("div", { className: "dim" }, el("code", { textContent: detail })) : ""));
+  if (!soft) card.count += 1;
+  const text = el("code", { textContent: detail });
+  card.details.set(id, text);
+  card.alerts.prepend(el("li", { className: soft ? "dim" : "" }, `${time(ts)} : ${kind}`, detail ? el("div", { className: "dim" }, text) : ""));
   showCount(card);
+}
+
+function back({ s, run, id, detail }) {
+  const card = cards.get(s);
+  const text = card?.run === run && card.details.get(id);
+  if (text) setText(text, detail);
+}
+
+function away(card, since) {
+  if (!card) return;
+  card.out.hidden = !since;
+  card.out.textContent = since ? `hors de la page depuis ${time(since)}` : "";
 }
 
 function showCount(card) {

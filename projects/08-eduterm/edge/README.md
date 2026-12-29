@@ -44,6 +44,10 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
   ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
   déconnexion, ou de touches envoyées en décalage ou après la fin.
+- **Navigation** : si l'étudiant quitte la page plus de 2 secondes, l'enseignant voit « hors de la page » en direct,
+  puis la durée de l'absence. EduTerm distingue « onglet quitté » (autre onglet, fenêtre réduite) et « autre fenêtre
+  utilisée », et note les cours affichés ou ouverts dans un onglet, avec leur adresse. En TP noté, chaque sortie compte
+  comme une alerte ; sinon elle est seulement notée. L'étudiant en est prévenu en bas de sa page.
 - **Compte à rebours** visible par l'enseignant et par les étudiants, qui sont prévenus à 5 minutes et à
   1 minute de la fin. « Ajouter 5 minutes » prolonge l'épreuve pour toute la classe. À zéro, les travaux
   sont remis automatiquement : c'est le relais qui tient l'heure, même si l'enseignant a fermé son onglet.
@@ -107,6 +111,7 @@ npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui trich
 node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
+node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
 
@@ -142,6 +147,9 @@ même image, et chaque construction en produit une nouvelle.
   - hypothèse de 30 % du temps à taper et 100 commandes par étudiant : 40 × 370 = 14 800 lignes, soit 6 TP.
   Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
 - Un étudiant peut avoir téléchargé un cours avant le TP noté, ou le lire sur un autre appareil : EduTerm ne le voit pas.
+- L'adresse ouverte dans un autre onglet reste inconnue : aucun navigateur ne la donne à une page web. Une sortie n'est pas
+  une preuve de fraude (notification, fenêtre ouverte par erreur). Un téléphone ne se voit pas, et un étudiant qui modifie
+  sa page peut cacher ses sorties.
 - Les PDF s'affichent avec le lecteur du navigateur. Sans lecteur intégré (souvent sur téléphone), il reste « Ouvrir
   dans un onglet ». « Réutiliser » les recopie dans une autre séance.
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
