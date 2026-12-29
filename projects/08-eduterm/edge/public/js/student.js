@@ -86,14 +86,17 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       if (session) session.locked = true;
       notice("Ton terminal est ouvert dans une autre page. Recharge celle-ci pour le reprendre ici.");
     }
-    if (state === "supprimée") {
+    if (state === "supprimée" || state === "non inscrit") {
       session = null; // arrête aussi un démarrage ou un envoi en cours
       $("boot").classList.add("done");
       $("mode").hidden = $("submit").hidden = $("hand").hidden = true;
       clock(null);
       showCourses([]);
       localStorage.removeItem(READ);
-      notice("Cette séance n'existe plus : l'enseignant l'a supprimée, ou le lien est incorrect.");
+      $("messages").replaceChildren();
+      if (state === "supprimée") return notice("Cette séance n'existe plus : l'enseignant l'a supprimée, ou le lien est incorrect.");
+      notice("Tu n'es pas inscrit à cette séance, ou l'enseignant a supprimé ton inscription et ton travail. ");
+      $("notice").append(el("a", { href: `/?c=${encodeURIComponent(room)}`, textContent: "Rejoindre la séance" }));
     }
   },
   onText(message) {
@@ -104,7 +107,10 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "sync") return sendScreen(true);
     if (message.t === "watch") return void (watched = message.on);
     if (message.t === "control") return void ($("control").hidden = !message.on);
-    if (message.t === "finish") return submit();
+    if (message.t === "finish") {
+      if (session) session.closing = true; // Linux démarre peut-être encore : la remise attendra
+      return submit();
+    }
     if (message.t === "end") return clock(session?.done ? null : message.ends, message.now);
     if (!session || message.run !== session.run) return;
     if (message.t === "collect") {
@@ -146,6 +152,7 @@ async function hello(message) {
     queued: [],
     ready: false,
     locked: message.submitted,
+    closing: message.closing,
     graded: message.graded,
     saved: message.saved,
     shown: [],
@@ -189,7 +196,7 @@ async function hello(message) {
   notice(message.graded ? "TP noté : la machine est neuve et tes touches sont enregistrées." : "");
   for (const [text, teacher] of s.queued.splice(0)) input(text, teacher);
   term.focus();
-  if (message.closing) submit();
+  if (s.closing) submit();
 }
 
 function output(bytes, s) {

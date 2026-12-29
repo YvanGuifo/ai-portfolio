@@ -114,6 +114,8 @@ function roster(message) {
   $("empty").hidden = message.students.length > 0;
   // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
   for (const id of ["say-all", "presence", "grades", "export"]) $(id).hidden = !message.students.length;
+  const present = new Set(message.students.map((s) => s.id));
+  for (const card of cards.values()) if (!present.has(card.id)) forget(card);
   for (const student of message.students) {
     const card = cards.get(student.id) ?? createCard(student);
     if (card.run !== student.run) {
@@ -136,6 +138,7 @@ function roster(message) {
   }
   $("n-online").textContent = `${message.students.filter((s) => s.online).length} / ${message.students.length}`;
   $("n-done").textContent = message.students.filter((s) => s.submitted).length;
+  countAlerts();
   look();
 }
 
@@ -231,12 +234,13 @@ function createCard({ id, name, matricule }) {
     verify: el("button", { textContent: "Vérifier" }),
     reset: el("button", { textContent: "Réinitialiser", hidden: true }),
     save: el("button", { textContent: "Exporter", hidden: true }),
+    remove: el("button", { className: "danger", textContent: "Supprimer", hidden: true }),
   };
   card.node = el(
     "section",
     { className: "panel card" },
     el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.raised, card.state, card.badge),
-    el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.grade, card.save, card.reset),
+    el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.grade, card.save, card.reset, card.remove),
     card.progress,
     el("div", { className: "window" }, card.screen),
     el(
@@ -265,8 +269,44 @@ function createCard({ id, name, matricule }) {
     if (confirm(`Redonner une machine neuve à ${name} ? Ses fichiers actuels seront perdus.`))
       link.send({ t: "reset", s: id });
   });
+  card.remove.addEventListener("click", () => {
+    removed = card;
+    removal.reset();
+    removal.querySelector(".error").textContent = "";
+    $("r-title").textContent = `Supprimer ${name} de la séance ?`;
+    $("remove").showModal();
+  });
   cards.set(id, card);
   return card;
+}
+
+// ------------------------------------------------------------ suppression d'un étudiant
+const removal = $("remove").querySelector("form");
+let removed = null; // carte de l'étudiant à supprimer
+removal.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = removal.querySelector(".danger");
+  button.disabled = true;
+  try {
+    await post(`/api/rooms/${room}/remove/${removed.id}`, {});
+    $("remove").close();
+    $("export-state").textContent = `${removed.name} : données supprimées.`;
+  } catch (error) {
+    removal.querySelector(".error").textContent = `Étudiant non supprimé : ${error.message}`;
+  }
+  button.disabled = false;
+});
+$("remove-close").addEventListener("click", () => $("remove").close());
+
+/** Retire de la page un étudiant supprimé, ici ou depuis un autre onglet. */
+function forget(card) {
+  cards.delete(card.id);
+  expected.delete(card.id);
+  if (opened === card) opened = null;
+  if (recipient === card) $("say").close();
+  if (reviewed === card) $("verify").close();
+  card.term.dispose();
+  card.node.remove();
 }
 
 function toggle(card) {
@@ -275,13 +315,13 @@ function toggle(card) {
     setControl(previous, false);
     previous.node.classList.remove("open");
     previous.open.textContent = "Agrandir";
-    previous.control.hidden = previous.reset.hidden = previous.save.hidden = true;
+    previous.control.hidden = previous.reset.hidden = previous.save.hidden = previous.remove.hidden = true;
   }
   opened = previous === card ? null : card;
   if (opened) {
     card.node.classList.add("open");
     card.open.textContent = "Réduire";
-    card.control.hidden = card.reset.hidden = card.save.hidden = false;
+    card.control.hidden = card.reset.hidden = card.save.hidden = card.remove.hidden = false;
     history(card);
     card.node.scrollIntoView({ block: "start" });
   }
@@ -327,8 +367,9 @@ function alertFrom({ s, run, ts, kind, detail }) {
 function showCount(card) {
   card.badge.hidden = card.count === 0;
   card.badge.textContent = `${card.count} alerte${card.count > 1 ? "s" : ""}`;
-  $("n-alerts").textContent = [...cards.values()].reduce((n, c) => n + (c.count ?? 0), 0);
+  countAlerts();
 }
+const countAlerts = () => ($("n-alerts").textContent = [...cards.values()].reduce((n, c) => n + (c.count ?? 0), 0));
 
 // -------------------------------------------------------------- présence et exports
 $("presence").addEventListener("click", async () => {

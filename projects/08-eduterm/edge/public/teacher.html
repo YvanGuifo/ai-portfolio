@@ -36,6 +36,15 @@
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
 <p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p></dialog>
+<dialog id="remove" aria-labelledby="r-title"><form>
+<h2 id="r-title"></h2>
+<p>Son nom, son matricule, sa présence, ses touches, ses commandes, ses fichiers remis, les messages que tu lui as écrits, sa note et ton commentaire seront effacés de cette séance.</p>
+<p>C'est définitif. Si cette personne est connectée, son terminal s'arrêtera aussitôt. Elle pourra revenir avec le lien de la classe, comme un nouvel étudiant.</p>
+<label class="tick"><input type="checkbox" required>J'ai exporté ce que je veux garder</label>
+<p class="dim">Cloudflare, qui héberge EduTerm, garde encore de quoi restaurer ces données pendant 30 jours.</p>
+<p class="error" role="alert"></p>
+<div class="actions"><button class="danger">Supprimer définitivement</button><button id="remove-close" type="button">Garder cet étudiant</button></div>
+</form></dialog>
 <dialog id="attendance" aria-labelledby="a-title"><div class="card-head"><h2 id="a-title">Liste de présence</h2><span class="grow"></span><button id="a-save" class="primary">Exporter en CSV</button><button id="a-close">Fermer</button></div>
 <div class="table"><table><thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Arrivée</th><th scope="col">Départ</th><th scope="col">Connecté</th><th scope="col">TP noté</th></tr></thead><tbody id="a-rows"></tbody></table></div>
 <p class="dim">Le nom et le matricule sont déclarés par l'étudiant, ils ne sont pas vérifiés. Un étudiant qui n'est jamais venu n'apparaît pas.</p></dialog>

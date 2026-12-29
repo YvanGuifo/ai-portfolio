@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, Resync, pauseBefore, sessionState,
+  Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState,
 } from "../public/js/journal.js";
 
 const b64 = (s) => Buffer.from(s).toString("base64");
@@ -131,6 +131,19 @@ test("le début d'une séance est une date plausible", () => {
   const now = 1_800_000_000_000;
   assert.ok(validStart(now + 86_400_000, now));
   for (const bad of [NaN, null, "2026", 1.5, -1, now + 3 * 366 * 86_400_000]) assert.ok(!validStart(bad, now));
+});
+
+test("la durée de conservation est absente ou choisie dans la liste", () => {
+  for (const good of [null, 30, 365]) assert.equal(validKeep(good), true, String(good));
+  for (const bad of [undefined, 0, 1, "30", 31, NaN]) assert.equal(validKeep(bad), false, String(bad));
+});
+
+test("l'effacement compte depuis la fin prévue, et laisse toujours 24 h", () => {
+  const day = 86_400_000;
+  const now = 1_800_000_000_000;
+  assert.equal(eraseTime(now + day, 30, now), now + 31 * day);
+  assert.equal(eraseTime(now - 60 * day, 30, now), now + day);
+  assert.equal(eraseTime(now, null, now), null);
 });
 
 test("un étudiant est signalé après 5 minutes sans activité ou 3 échecs de suite", () => {

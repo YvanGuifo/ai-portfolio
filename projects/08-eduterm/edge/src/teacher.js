@@ -36,7 +36,8 @@ export class Teacher extends DurableObject {
     const rooms = await Promise.all(
       this.ids(MAX_LISTED).map(async (id) => {
         const summary = await ROOMS.get(ROOMS.idFromName(id)).summary(token);
-        return summary && { id, ...summary };
+        if (summary?.gone) this.remove(id); // séance effacée à la date prévue
+        return summary?.title ? { id, ...summary } : null;
       }),
     );
     return rooms.filter(Boolean);

@@ -18,8 +18,13 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   L'horaire sert à classer la liste : il ne démarre pas un TP noté et n'empêche pas d'entrer.
 - **Supprimer une séance** : efface la séance, ses cours et tout ce que les étudiants y ont laissé (nom, matricule,
   présence, touches, travaux, messages, notes). Impossible pendant un TP noté. Les fichiers déjà exportés ne sont
-  pas concernés. Rien ne s'efface tout seul : l'enseignant décide quand supprimer. Cloudflare permet encore de
+  pas concernés. Cloudflare permet encore de
   restaurer la base [pendant 30 jours](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
+- **Supprimer un étudiant** : même chose pour une seule personne, depuis son écran agrandi. Ce n'est pas une exclusion :
+  elle peut revenir avec le lien, comme un nouvel étudiant.
+- **Effacement automatique**, au choix pour chaque séance : jamais (réglage de départ), ou 30, 90, 180 ou 365 jours après
+  la fin prévue, et au plus tôt 24 h après le réglage. La date s'affiche dans la liste, en rouge les 7 derniers jours ;
+  aucun courriel ne prévient. Si un étudiant est connecté ou un TP noté en cours, l'effacement attend un jour de plus.
 - L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
 - **À voir maintenant** : les mains levées, dans l'ordre d'appel, puis les étudiants connectés sans activité depuis
   5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être
@@ -93,6 +98,7 @@ npm test                         # règles du journal, des exports et des compte
 node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
 node e2e/suppression.mjs         # suppression d'une séance et de ses données
+node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
 

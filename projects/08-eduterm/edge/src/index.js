@@ -2,7 +2,7 @@
 import { cleanLogin, validProof } from "../public/js/account.js";
 import { MAX_PDF, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
-import { validMinutes, validStart } from "../public/js/journal.js";
+import { validKeep, validMinutes, validStart } from "../public/js/journal.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
 export { Room } from "./room.js";
@@ -49,10 +49,10 @@ export default {
         return json({ now: Date.now(), login, rooms: await (await space(env, token)).list(token) }, 200, [accountCookie(session, login)]);
       }
       if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
-      const { title, starts = Date.now(), minutes = 120 } = await body(request);
-      if (!validStart(starts) || !validMinutes(minutes)) return json({ error: "date ou durée invalide" }, 400);
+      const { title, starts = Date.now(), minutes = 120, keep = null } = await body(request);
+      if (!validStart(starts) || !validMinutes(minutes) || !validKeep(keep)) return json({ error: "date ou durée invalide" }, 400);
       const id = randomText(10);
-      await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000);
+      await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000, keep);
       await (await space(env, token)).add(id);
       return json({ room: id }, 201);
     }
@@ -63,17 +63,22 @@ export default {
     const teacherToken = (await owner(request, env)) || readCookie(request, `t_${room}`) || readCookie(request, "teacher");
 
     if (request.method === "POST" && action === "plan") {
-      const { title, starts, minutes } = await body(request);
-      if (!validStart(starts) || !validMinutes(minutes)) return json({ error: "date ou durée invalide" }, 400);
-      const done = await target.plan(teacherToken, cleanTitle(title), starts, starts + minutes * 60_000);
+      const { title, starts, minutes, keep = null } = await body(request);
+      if (!validStart(starts) || !validMinutes(minutes) || !validKeep(keep)) return json({ error: "date ou durée invalide" }, 400);
+      const done = await target.plan(teacherToken, cleanTitle(title), starts, starts + minutes * 60_000, keep);
       return done ? json({}) : json({ error: "accès refusé" }, 403);
     }
 
-    if (request.method === "POST" && (action === "cancel" || action === "remove")) {
+    if (request.method === "POST" && (action === "cancel" || action === "remove") && student === undefined) {
       const result = await target[action](teacherToken);
       if (result.error) return json({ error: result.error }, result.status);
       await (await space(env, teacherToken)).remove(room);
       return json({});
+    }
+
+    if (request.method === "POST" && action === "remove") {
+      const result = await target.removeStudent(teacherToken, Number(student));
+      return result.error ? json({ error: result.error }, result.status) : json({});
     }
 
     if (request.method === "POST" && action === "join") {
