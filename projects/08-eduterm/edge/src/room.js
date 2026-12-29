@@ -3,7 +3,7 @@
 // Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
-import { isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { cleanMessage, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 import { hashToken } from "./secrets.js";
 
 const MAX_STUDENTS = 80;
@@ -16,6 +16,8 @@ const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le T
 const VISITS_AND_WORKS = `
   CREATE TABLE visits (id INTEGER PRIMARY KEY, student INTEGER, came INTEGER, gone INTEGER);
   CREATE TABLE works (student INTEGER, run INTEGER, kind TEXT, data BLOB, PRIMARY KEY (student, run, kind));`;
+// student NULL : message à toute la classe.
+const MESSAGES = "CREATE TABLE messages (id INTEGER PRIMARY KEY, ts INTEGER, student INTEGER, text TEXT);";
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -28,6 +30,8 @@ export class Room extends DurableObject {
         if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
       if (!columns.includes("starts"))
         this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
+      if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'hand'"))
+        this.sql.exec(`ALTER TABLE students ADD COLUMN hand INTEGER; ${MESSAGES}`);
     }
   }
 
@@ -68,7 +72,7 @@ export class Room extends DurableObject {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
           began INTEGER, ends INTEGER, starts INTEGER, until INTEGER);
-        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT);
+        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT,
           PRIMARY KEY (student, run)) WITHOUT ROWID;
@@ -80,6 +84,7 @@ export class Room extends DurableObject {
         CREATE TABLE alerts (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, kind TEXT, detail TEXT,
           PRIMARY KEY (student, run, id)) WITHOUT ROWID;
         ${VISITS_AND_WORKS}
+        ${MESSAGES}
       `);
     });
     this.sql.exec(
@@ -258,14 +263,14 @@ export class Room extends DurableObject {
       const digest = token ? await hashToken(token) : "";
       const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
       if (!student) return new Response("accès refusé", { status: 403 });
-      who = { role, id: student.id };
+      who = { role, id: student.id, came: Date.now() };
       // Un seul terminal par étudiant : la dernière page ouverte remplace la précédente.
       for (const old of this.ctx.getWebSockets(`s${student.id}`)) {
         this.#leave(old.deserializeAttachment());
         old.serializeAttachment({ role: "replaced" });
         old.close(4001, "remplacée");
       }
-      who.visit = this.#one("INSERT INTO visits (student, came) VALUES (?, ?) RETURNING id", student.id, Date.now()).id;
+      who.visit = this.#one("INSERT INTO visits (student, came) VALUES (?, ?) RETURNING id", student.id, who.came).id;
     }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, role === "teacher" ? ["teacher"] : ["student", `s${who.id}`]);
@@ -283,7 +288,7 @@ export class Room extends DurableObject {
   #hello(ws, id) {
     const run = this.#run(id);
     const { title, ends } = this.#room();
-    const { name } = this.#one("SELECT name FROM students WHERE id = ?", id);
+    const { name, hand } = this.#one("SELECT name, hand FROM students WHERE id = ?", id);
     this.#send(ws, {
       t: "hello",
       title,
@@ -300,6 +305,8 @@ export class Room extends DurableObject {
       events: this.#events(id, run.run),
       commands: this.#next("commands", "id", id, run.run),
       control: this.#controlled(id),
+      hand,
+      messages: this.#all("SELECT id, ts, text FROM messages WHERE student IS NULL OR student = ? ORDER BY id DESC LIMIT 5", id).reverse(),
     });
   }
 
@@ -308,18 +315,38 @@ export class Room extends DurableObject {
   }
 
   #online(id) {
+    return Boolean(this.#came(id));
+  }
+
+  /** Heure d'arrivée de l'étudiant connecté, sinon rien. */
+  #came(id) {
     return this.ctx
       .getWebSockets(`s${id}`)
-      .some((w) => w.readyState === WebSocket.OPEN && w.deserializeAttachment()?.role === "student");
+      .filter((w) => w.readyState === WebSocket.OPEN)
+      .map((w) => w.deserializeAttachment())
+      .find((who) => who?.role === "student")?.came;
+  }
+
+  /** Avancée visible sans exercices : commandes tapées, échecs récents, dernière activité. */
+  #progress(id, run, came = 0) {
+    const last = this.#one("SELECT ts FROM batches WHERE student = ? AND run = ? ORDER BY seq DESC LIMIT 1", id, run.run)?.ts ?? 0;
+    const recent = this.#all("SELECT record FROM commands WHERE student = ? AND run = ? ORDER BY id DESC LIMIT 10", id, run.run);
+    return {
+      last: Math.max(last, run.start, came),
+      done: this.#next("commands", "id", id, run.run),
+      fails: failures(recent.map((c) => JSON.parse(c.record).code)),
+    };
   }
 
   #roster() {
     const room = this.#room();
-    const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+    const students = this.#all("SELECT id, name, matricule, hand FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+      const came = this.#came(s.id);
       const run = this.#run(s.id);
       return {
         ...s,
-        online: this.#online(s.id),
+        ...this.#progress(s.id, run, came),
+        online: Boolean(came),
         run: run.run,
         graded: Boolean(run.graded),
         submitted: run.submitted,
@@ -410,7 +437,16 @@ export class Room extends DurableObject {
     return run;
   }
 
+  #hand(id, on) {
+    const { hand } = this.#one("SELECT hand FROM students WHERE id = ?", id);
+    const next = on ? (hand ?? Date.now()) : null; // relever la main ne fait pas perdre sa place
+    if (next !== hand) this.sql.exec("UPDATE students SET hand = ? WHERE id = ?", next, id);
+    this.#toStudent(id, { t: "hand", hand: next });
+    this.#toTeachers({ t: "hand", s: id, hand: next });
+  }
+
   #fromStudent(ws, id, data) {
+    if (data.t === "hand") return this.#hand(id, data.on === true); // possible aussi après la remise
     const run = this.#open(id, data.run);
     if (!run) return;
     if (data.t === "keys") this.#keys(ws, id, run, data);
@@ -441,6 +477,7 @@ export class Room extends DurableObject {
     }
     this.sql.exec("INSERT INTO batches VALUES (?, ?, ?, ?, ?)", id, run.run, seq, now, JSON.stringify(stored));
     this.#send(ws, { t: "ack", run: run.run, next: seq + 1 });
+    this.#toTeachers({ t: "active", s: id, ts: now });
     if (!run.graded) return;
     for (const e of stored)
       if (e.length === 5 && isPaste(e[4])) this.#alert(id, run.run, "collage", e[4].slice(0, 200));
@@ -523,6 +560,18 @@ export class Room extends DurableObject {
         if (!graded || !ends || !validMinutes(data.minutes)) return;
         this.#setEnd(ends + data.minutes * 60_000);
         this.#toTeachers(this.#roster());
+        break;
+      }
+      case "lower":
+        if (student) this.#hand(student, false);
+        break;
+      case "say": {
+        const text = cleanMessage(data.text);
+        if (!text || (data.s !== null && !student)) return; // jamais à toute la classe par erreur
+        const ts = Date.now();
+        const { id } = this.#one("INSERT INTO messages (ts, student, text) VALUES (?, ?, ?) RETURNING id", ts, student, text);
+        for (const s of this.ctx.getWebSockets(student ? `s${student}` : "student")) this.#send(s, { t: "message", id, ts, text });
+        this.#send(ws, { t: "said" });
         break;
       }
       case "collect": // pendant un TP noté, rien ne part avant la remise

@@ -1,6 +1,6 @@
 import { gzip } from "./archive.js";
 import { exportReplay, exportWork, presence, savePresence } from "./export.js";
-import { compareCommands, compareFiles, formatLeft, validMinutes } from "./journal.js";
+import { attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, validMinutes } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
 import { $, connect, countdown, el, showState, terminal } from "./ui.js";
 
@@ -29,7 +29,12 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
   },
   onText(message) {
     if (message.t === "roster") roster(message);
-    else if (message.t === "cmd") command(message);
+    else if (message.t === "cmd") {
+      command(message);
+      active(message, message.code);
+    } else if (message.t === "active") active(message);
+    else if (message.t === "hand") hand(message);
+    else if (message.t === "said") said();
     else if (message.t === "alert") alertFrom(message);
     else if (message.t === "work" && message.kind === "screen") expected.delete(message.s); // dernier des deux envois
   },
@@ -97,7 +102,9 @@ $("start").addEventListener("close", () => {
 });
 $("more").addEventListener("click", () => link.send({ t: "extend", minutes: 5 }));
 
+let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 function roster(message) {
+  shift = message.now - Date.now();
   graded = message.graded;
   $("title").textContent = message.title;
   exam(message);
@@ -109,9 +116,10 @@ function roster(message) {
       card.run = student.run;
       card.term.reset();
       card.commands.replaceChildren();
-      card.last.textContent = "";
+      card.shown.textContent = "";
     }
-    card.online = student.online;
+    const { online, submitted, hand, last, done, fails } = student;
+    Object.assign(card, { online, submitted, hand, last, done, fails });
     card.graded = student.graded;
     card.state.textContent = student.submitted
       ? `rendu à ${time(student.submitted)}`
@@ -124,7 +132,78 @@ function roster(message) {
   }
   $("n-online").textContent = `${message.students.filter((s) => s.online).length} / ${message.students.length}`;
   $("n-done").textContent = message.students.filter((s) => s.submitted).length;
+  look();
 }
+
+// ------------------------------------------------------------ appels et progression
+function active({ s, ts }, code = null) {
+  const card = cards.get(s);
+  if (!card) return;
+  card.last = Math.max(card.last, ts);
+  if (code !== null) {
+    card.done += 1;
+    card.fails = failures([code]) && card.fails + 1;
+  }
+  look();
+}
+
+function hand({ s, hand }) {
+  const card = cards.get(s);
+  if (card) card.hand = hand;
+  look();
+}
+
+const ago = (ms) => (ms < 60_000 ? "à l'instant" : `il y a ${Math.floor(ms / 60_000)} min`);
+const setText = (node, text) => node.textContent !== text && (node.textContent = text); // sinon relu à voix haute
+
+/** Met à jour la file « À voir maintenant » et la ligne d'avancée de chaque étudiant. */
+function look() {
+  const now = Date.now() + shift;
+  const rows = [];
+  for (const card of cards.values()) {
+    const why = attention(card, now);
+    setText(card.progress, `${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}`);
+    card.raised.hidden = card.lower.hidden = !card.hand;
+    if (!card.hand && !why) continue;
+    setText(card.why, card.hand ? `main levée ${ago(now - card.hand)}${card.online ? "" : ", déconnecté"}` : why);
+    card.row.classList.toggle("raised", Boolean(card.hand));
+    rows.push(card);
+  }
+  rows.sort((a, b) => (a.hand ?? Infinity) - (b.hand ?? Infinity) || a.last - b.last);
+  const nodes = rows.map((card) => card.row);
+  // Ne rien déplacer sans raison : un bouton remis en place perd le focus du clavier.
+  if (nodes.length !== $("queue").children.length || nodes.some((n, i) => n !== $("queue").children[i])) $("queue").replaceChildren(...nodes);
+  const hands = rows.filter((card) => card.hand).length;
+  setText($("hands"), hands ? `${hands} main${hands > 1 ? "s levées" : " levée"}` : "Aucune main levée");
+  setText($("n-hands"), String(hands));
+  document.title = `${hands ? `(${hands}) ` : ""}EduTerm : ma classe`;
+  $("look").hidden = !rows.length;
+}
+setInterval(look, 10_000);
+
+// ------------------------------------------------------------------ messages
+const say = $("say").querySelector("form");
+let recipient = null; // carte de l'étudiant, ou null pour toute la classe
+function write(card) {
+  recipient = card;
+  say.reset();
+  say.querySelector(".error").textContent = "";
+  $("say-title").textContent = card ? `Écrire à ${card.name}` : "Écrire à la classe";
+  $("say-note").textContent = card ? "Seul cet étudiant verra le message." : "Le message s'affiche chez tous les étudiants. Un absent le verra en se connectant.";
+  $("say").showModal();
+}
+say.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = cleanMessage(say.text.value);
+  const sent = text && link.send({ t: "say", s: recipient?.id ?? null, text });
+  say.querySelector(".error").textContent = !text ? "Le message est vide." : sent ? "" : "Connexion coupée : le message n'est pas parti. Réessaie dans un instant.";
+});
+function said() {
+  $("say").close();
+  $("export-state").textContent = `Message envoyé à ${recipient ? recipient.name : "la classe"} à ${hour(Date.now())}.`;
+}
+$("say-all").addEventListener("click", () => write(null));
+$("say-close").addEventListener("click", () => $("say").close());
 
 function createCard({ id, name, matricule }) {
   const card = {
@@ -133,7 +212,12 @@ function createCard({ id, name, matricule }) {
     controlled: false,
     state: el("span", { className: "badge" }),
     badge: el("span", { className: "badge warn", hidden: true }),
-    last: el("div", { className: "last dim" }),
+    shown: el("div", { className: "last dim" }),
+    progress: el("div", { className: "dim" }),
+    raised: el("span", { className: "badge hand", textContent: "main levée", hidden: true }),
+    lower: el("button", { textContent: "Baisser la main", hidden: true }),
+    write: el("button", { textContent: "Écrire" }),
+    why: el("span", { className: "dim" }),
     commands: el("ol", { className: "list" }),
     alerts: el("ul", { className: "list" }),
     screen: el("div", { className: "term" }),
@@ -146,8 +230,9 @@ function createCard({ id, name, matricule }) {
   card.node = el(
     "section",
     { className: "panel card" },
-    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.state, card.badge),
-    el("div", { className: "actions" }, card.open, card.control, card.verify, card.save, card.reset),
+    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.raised, card.state, card.badge),
+    el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.save, card.reset),
+    card.progress,
     el("div", { className: "window" }, card.screen),
     el(
       "div",
@@ -155,14 +240,19 @@ function createCard({ id, name, matricule }) {
       el("div", {}, el("h2", { textContent: "Commandes déclarées" }), card.commands),
       el("div", {}, el("h2", { textContent: "Alertes" }), card.alerts),
     ),
-    card.last,
+    card.shown,
   );
+  const go = el("button", {}, el("strong", { textContent: name }), card.why);
+  go.addEventListener("click", () => (opened === card ? card.node.scrollIntoView({ block: "start" }) : toggle(card)));
+  card.row = el("li", {}, go);
   card.node.dataset.student = name;
   $("grid").append(card.node);
   card.term = terminal(card.screen, () => ({ width: card.screen.clientWidth - 12, max: 16 }), { disableStdin: true });
   card.term.onData((data) => card.controlled && link.send({ t: "key", s: id, data }));
   card.open.addEventListener("click", () => toggle(card));
   card.control.addEventListener("click", () => setControl(card, !card.controlled));
+  card.lower.addEventListener("click", () => link.send({ t: "lower", s: id }));
+  card.write.addEventListener("click", () => write(card));
   card.verify.addEventListener("click", () => verify(card));
   card.save.addEventListener("click", () => exportAll([card]));
   card.reset.addEventListener("click", () => {
@@ -213,7 +303,7 @@ function setControl(card, on, tell = true) {
 function command({ s, cmd, code, ts }) {
   const card = cards.get(s);
   if (!card) return;
-  card.last.textContent = `$ ${cmd}`;
+  card.shown.textContent = `$ ${cmd}`;
   card.commands.append(
     el("li", {}, el("code", { textContent: cmd }), ` ${code ? `(échec ${code})` : ""} `, el("span", { className: "dim", textContent: time(ts) })),
   );

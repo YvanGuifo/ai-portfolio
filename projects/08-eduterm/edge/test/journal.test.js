@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  Tracker, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, Resync, pauseBefore, sessionState,
+  Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, Resync, pauseBefore, sessionState,
 } from "../public/js/journal.js";
 
 const b64 = (s) => Buffer.from(s).toString("base64");
@@ -131,4 +131,31 @@ test("le début d'une séance est une date plausible", () => {
   const now = 1_800_000_000_000;
   assert.ok(validStart(now + 86_400_000, now));
   for (const bad of [NaN, null, "2026", 1.5, -1, now + 3 * 366 * 86_400_000]) assert.ok(!validStart(bad, now));
+});
+
+test("un étudiant est signalé après 5 minutes sans activité ou 3 échecs de suite", () => {
+  const now = 10_000_000;
+  const student = { online: true, submitted: null, last: now, fails: 0 };
+  assert.equal(attention(student, now), "");
+  assert.equal(attention({ ...student, last: now - 299_999 }, now), "");
+  assert.equal(attention({ ...student, last: now - 300_000 }, now), "sans activité depuis 5 min");
+  assert.equal(attention({ ...student, fails: 2 }, now), "");
+  assert.equal(attention({ ...student, fails: 3 }, now), "3 commandes échouées de suite");
+  // Absent ou déjà rendu : rien à signaler.
+  assert.equal(attention({ ...student, last: 0, online: false }, now), "");
+  assert.equal(attention({ ...student, last: 0, submitted: now }, now), "");
+});
+
+test("les échecs de suite s'arrêtent à la première réussite ou à un Ctrl+C", () => {
+  assert.equal(failures([]), 0);
+  assert.equal(failures([0, 1, 1]), 0);
+  assert.equal(failures([1, 127, 0, 1]), 2);
+  assert.equal(failures([1, 130, 1]), 1);
+  assert.equal(failures([1, 2, 1]), 3);
+});
+
+test("un message vide, trop long ou qui n'est pas du texte est refusé", () => {
+  assert.equal(cleanMessage("  Page 3\n"), "Page 3");
+  assert.equal(cleanMessage("a".repeat(500)).length, 500);
+  for (const bad of ["", "   ", "a".repeat(501), null, undefined, 3, { length: 2 }]) assert.equal(cleanMessage(bad), "");
 });

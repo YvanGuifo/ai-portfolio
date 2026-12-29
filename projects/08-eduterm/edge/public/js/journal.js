@@ -196,6 +196,26 @@ export function formatLeft(ms) {
   return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
+/** Message de l'enseignant : texte de 1 à 500 caractères, sinon "". */
+export function cleanMessage(text) {
+  const clean = typeof text === "string" ? text.trim() : "";
+  return clean.length <= 500 ? clean : "";
+}
+
+/** Commandes échouées d'affilée, de la plus récente à la plus ancienne. Ctrl+C (130) n'est pas un échec. */
+export function failures(codes) {
+  const n = codes.findIndex((code) => code === 0 || code === 130);
+  return n < 0 ? codes.length : n;
+}
+
+/** Raison d'aller voir un étudiant, ou "". C'est un signal : lire un énoncé ressemble à être bloqué. */
+export function attention({ online, submitted, last, fails }, now) {
+  if (!online || submitted) return "";
+  const idle = Math.floor((now - last) / 60_000);
+  if (idle >= 5) return `sans activité depuis ${idle} min`;
+  return fails >= 3 ? `${fails} commandes échouées de suite` : "";
+}
+
 /** Début d'une séance : une date en millisecondes, au plus deux ans à l'avance. */
 export const validStart = (ts, now = Date.now()) => Number.isInteger(ts) && ts > 0 && ts < now + 2 * 366 * 86_400_000;
 

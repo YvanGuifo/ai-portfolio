@@ -1,7 +1,7 @@
 import { gzip } from "./archive.js";
 import { formatLeft, isPaste } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
-import { $, connect, countdown, showState, terminal } from "./ui.js";
+import { $, connect, countdown, el, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
@@ -41,6 +41,38 @@ const clock = countdown((left) => {
   warned = step;
   $("warning").hidden = !step;
 });
+const hour = (ts) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+// Affiché seulement quand le relais l'a confirmé : l'étudiant ne doit pas attendre pour rien.
+let raised = false;
+function hand(ts) {
+  raised = Boolean(ts);
+  $("hand").hidden = false;
+  $("hand").textContent = raised ? "Baisser la main" : "Appeler l'enseignant";
+  $("raised").hidden = !raised;
+  $("raised").textContent = raised ? `Main levée à ${hour(ts)}. Ton appel est transmis à l'enseignant, continue en attendant.` : "";
+}
+$("hand").addEventListener("click", () => {
+  if (link.send({ t: "hand", on: !raised })) return term.focus();
+  $("raised").hidden = false;
+  $("raised").textContent = "Connexion coupée : ton appel n'est pas parti. Réessaie dans un instant.";
+});
+
+const READ = `lu_${room}`; // dernier message lu, pour ne pas le remontrer après un rechargement
+let shownMessage = Number(localStorage.getItem(READ));
+function announce({ id, ts, text }) {
+  if (id <= shownMessage) return;
+  shownMessage = id;
+  const read = el("button", { textContent: "J'ai lu" });
+  const node = el("li", { className: "banner" }, el("div", {}, el("strong", { textContent: `Message de l'enseignant, ${hour(ts)}` }), el("p", { textContent: text })), read);
+  read.addEventListener("click", () => {
+    node.remove();
+    if (!$("messages").childElementCount) localStorage.setItem(READ, shownMessage);
+    term.focus();
+  });
+  $("messages").append(node);
+}
+
 const elapsed = (s) => Math.max(0, Math.round(performance.now() - s.origin));
 
 const link = connect(`/api/rooms/${room}/ws/student`, {
@@ -53,6 +85,8 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
   },
   onText(message) {
     if (message.t === "hello") return hello(message);
+    if (message.t === "hand") return hand(message.hand);
+    if (message.t === "message") return announce(message);
     if (message.t === "sync") return sendScreen(true);
     if (message.t === "watch") return void (watched = message.on);
     if (message.t === "control") return void ($("control").hidden = !message.on);
@@ -74,6 +108,8 @@ async function hello(message) {
   $("mode").hidden = !message.graded;
   $("submit").hidden = !message.graded || message.submitted;
   $("control").hidden = !message.control;
+  hand(message.hand);
+  message.messages.forEach(announce);
   clock(message.submitted || message.closing ? null : message.ends, message.now);
   if (session?.run === message.run) {
     session.batches = session.batches.filter((b) => b.seq >= message.next);

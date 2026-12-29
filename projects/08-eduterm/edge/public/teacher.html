@@ -6,11 +6,12 @@
 <header><a class="brand" href="/">EduTerm</a><span class="grow"></span><a class="button" href="/seances">Mes séances</a><span id="net" class="badge" role="status">connexion…</span></header>
 <div class="board">
 <div><h1 id="title"></h1><p class="invite">Code de la classe <strong id="room"></strong><button id="copy">Copier le lien étudiant</button></p>
-<dl class="figures"><div><dt>en ligne</dt><dd id="n-online">0</dd></div><div><dt>travaux rendus</dt><dd id="n-done">0</dd></div><div><dt>alertes</dt><dd id="n-alerts">0</dd></div></dl></div>
+<dl class="figures"><div><dt>en ligne</dt><dd id="n-online">0</dd></div><div><dt>mains levées</dt><dd id="n-hands">0</dd></div><div><dt>travaux rendus</dt><dd id="n-done">0</dd></div><div><dt>alertes</dt><dd id="n-alerts">0</dd></div></dl></div>
 <section class="panel exam" aria-label="TP noté"><p id="exam-title">Aucun TP noté en cours</p><strong id="left" class="big" role="timer" hidden></strong><progress id="spent" max="1" hidden aria-label="Temps écoulé"></progress><p id="exam-end" class="dim">Choisis une durée, puis lance l'épreuve pour toute la classe.</p>
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div></div>
-<main><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><div id="tools" class="actions" hidden><button id="presence">Liste de présence</button><button id="export">Exporter les travaux</button><span id="export-state" class="dim" role="status"></span></div><div id="grid"></div></main>
+<main><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" class="panel" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
+<div id="tools" class="actions" hidden><button id="say-all" class="primary">Écrire à la classe</button><button id="presence">Liste de présence</button><button id="export">Exporter les travaux</button><span id="export-state" class="dim" role="status"></span></div><div id="grid"></div></main>
 <dialog id="start" aria-labelledby="start-title"><form method="dialog">
 <h2 id="start-title">Démarrer un TP noté</h2>
 <fieldset><legend>Durée</legend><div class="choices" id="choices"></div>
@@ -18,6 +19,12 @@
 <p id="start-end" role="status"></p>
 <p class="dim">Chaque étudiant reçoit une machine neuve et perd ses fichiers actuels. À la fin du temps, les travaux sont remis automatiquement.</p>
 <div class="actions"><button id="go" class="primary" value="go">Lancer pour toute la classe</button><button value="cancel" formnovalidate>Annuler</button></div>
+</form></dialog>
+<dialog id="say" aria-labelledby="say-title"><form>
+<h2 id="say-title"></h2>
+<label>Message, 500 caractères au plus<textarea name="text" required maxlength="500" rows="4"></textarea></label>
+<p id="say-note" class="dim"></p><p class="error" role="alert"></p>
+<div class="actions"><button class="primary">Envoyer</button><button id="say-close" type="button">Annuler</button></div>
 </form></dialog>
 <dialog id="attendance" aria-labelledby="a-title"><div class="card-head"><h2 id="a-title">Liste de présence</h2><span class="grow"></span><button id="a-save" class="primary">Exporter en CSV</button><button id="a-close">Fermer</button></div>
 <div class="table"><table><thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Arrivée</th><th scope="col">Départ</th><th scope="col">Connecté</th><th scope="col">TP noté</th></tr></thead><tbody id="a-rows"></tbody></table></div>
