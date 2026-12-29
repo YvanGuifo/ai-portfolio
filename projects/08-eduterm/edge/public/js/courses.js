@@ -2,7 +2,7 @@
 import { MAX_COURSES, MAX_PDF, cleanUrl } from "./course.js";
 import { $, el, post } from "./ui.js";
 
-export function setupCourses(room) {
+export function setupCourses(room, isGraded) {
   const form = $("courses").querySelector("form");
   const state = (text) => ($("c-state").textContent = text);
   const error = (text) => ($("c-error").textContent = text);
@@ -23,7 +23,7 @@ export function setupCourses(room) {
     remove.addEventListener("click", () => confirm(`Retirer « ${course.name} » ? Les étudiants ne pourront plus l'ouvrir.`) && change(course, { remove: true }));
     const kind = course.url ? (course.embed ? "Page web" : "Page web, s'ouvre dans un onglet : ce site refuse d'être intégré") : `PDF, ${Math.ceil(course.size / 1024).toLocaleString("fr")} Kio`;
     return el("li", {},
-      el("div", {}, el("a", { href: course.url ?? `/api/rooms/${room}/course/${course.id}`, target: "_blank", rel: "noreferrer", textContent: course.name }), el("div", { className: "dim", textContent: kind })),
+      el("div", {}, el("a", { href: course.url ?? `/api/rooms/${room}/course/${course.id}`, target: "_blank", rel: "noreferrer", textContent: course.name }), el("div", { className: "dim", textContent: isGraded() && !course.exam ? `${kind}. Caché aux étudiants pendant ce TP noté` : kind })),
       el("label", { className: "tick" }, exam, "Pendant le TP noté"), remove);
   }
 
@@ -61,7 +61,11 @@ export function setupCourses(room) {
         if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `erreur ${response.status}`);
       }
       form.reset();
-      state("Document ajouté : les étudiants connectés peuvent l'ouvrir.");
+      state(
+        isGraded() && !exam
+          ? "Document ajouté, mais caché aux étudiants : un TP noté est en cours. Coche « Pendant le TP noté » pour le montrer."
+          : "Document ajouté : les étudiants l'ouvrent avec « Voir le cours », en haut de leur page.",
+      );
     } catch (e) {
       state("");
       error(`Document non ajouté : ${e.message}`);
