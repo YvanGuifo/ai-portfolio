@@ -9,8 +9,18 @@
 <div class="panel entry">
 <div class="tabs" role="group" aria-label="Je suis"><button id="as-student" type="button" aria-pressed="true">Étudiant</button><button id="as-teacher" type="button" aria-pressed="false">Enseignant</button></div>
 <form id="join"><label>Code de la classe<input name="room" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>Prénom et nom<input name="name" required maxlength="60" autocomplete="name"></label><label>Matricule<input name="matricule" required maxlength="30" autocomplete="off" spellcheck="false"></label><button class="primary">Rejoindre la classe</button><p class="error" role="alert"></p></form>
-<form id="create" hidden><a class="button" href="/seances">Voir mes séances</a><label>Nom de la nouvelle séance<input name="title" required maxlength="80"></label><label>Code enseignant<input name="code" type="password" required autocomplete="current-password"></label><button class="primary">Créer et ouvrir</button><p class="error" role="alert"></p></form>
+<form id="sign" hidden><p id="sign-note" class="dim"></p>
+<label>Identifiant<input name="login" required minlength="3" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label data-for="reset">Code de secours<input name="rescue" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<label><span id="password-label">Mot de passe</span><input name="password" type="password" required></label>
+<label data-for="register">Code enseignant<input name="code" type="password" autocomplete="off"></label>
+<button class="primary"></button><p class="error" role="alert"></p>
+<p class="modes"><button type="button" class="link" data-mode="login">J'ai déjà un compte</button><button type="button" class="link" data-mode="register">Créer mon compte</button><button type="button" class="link" data-mode="reset">Mot de passe oublié</button></p></form>
 </div>
 </main>
 <ul class="facts"><li><strong>Rien à installer</strong>Linux démarre dans l'onglet de l'étudiant.</li><li><strong>Écrans en direct</strong>L'enseignant peut prendre la main pour aider.</li><li><strong>TP noté chronométré</strong>Remise automatique, puis relecture touche par touche.</li></ul>
+<dialog id="rescue" aria-labelledby="rescue-title"><h2 id="rescue-title">Garde ce code de secours</h2>
+<p>Il remplace ton mot de passe si tu l'oublies. Il ne sera plus affiché, et personne ne pourra te le redonner.</p>
+<p><code id="rescue-code"></code></p>
+<div class="actions"><button id="rescue-copy">Copier</button><button id="rescue-done" class="primary">Je l'ai noté</button></div></dialog>
 </body></html>

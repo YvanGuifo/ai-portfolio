@@ -80,9 +80,22 @@ try {
   const teacher = await open("prof", BASE);
   await teacher.screenshot({ path: "e2e/out/accueil.png" });
   await teacher.click("#as-teacher");
-  await teacher.fill("#create [name=title]", "TP Linux");
-  await teacher.fill("#create [name=code]", CODE);
-  await teacher.click("#create button");
+  await teacher.click("[data-mode=register]");
+  await teacher.fill("#sign [name=login]", "Prof.Essai");
+  await teacher.fill("#sign [name=password]", "mot de passe 1");
+  await teacher.fill("#sign [name=code]", "mauvais code");
+  await teacher.click("#sign .primary");
+  await teacher.locator("#sign .error", { hasText: "code enseignant incorrect" }).waitFor();
+  await teacher.fill("#sign [name=code]", CODE);
+  await teacher.click("#sign .primary");
+  await teacher.locator("#rescue").waitFor();
+  const rescue = await teacher.locator("#rescue-code").innerText();
+  await teacher.click("#rescue-done");
+  await teacher.waitForURL(/seances/);
+  await teacher.click("#new");
+  await teacher.fill("#edit [name=title]", "TP Linux");
+  await teacher.click("#edit .primary");
+  await teacher.getByRole("link", { name: /TP Linux|Ouvrir/ }).first().click();
   await teacher.waitForURL(/teacher/);
   const room = new URL(teacher.url()).searchParams.get("c");
   step("classe créée");
@@ -100,7 +113,6 @@ try {
     await agenda.fill("#edit [name=title]", title);
     await agenda.fill("#edit [name=starts]", `${day}T14:00`);
     await agenda.fill("#edit [name=minutes]", "90");
-    await agenda.fill("#edit [name=code]", CODE);
     await agenda.click("#edit .primary");
     await agenda.locator(".session", { hasText: title }).waitFor();
   };
@@ -119,14 +131,70 @@ try {
   await agenda.locator("#planned .session").last().getByRole("button", { name: "Annuler" }).click();
   await agenda.waitForFunction(() => document.getElementById("n-planned").textContent === "1");
   const stranger = await open("inconnu", `${BASE}/seances`);
-  await stranger.locator("#empty").waitFor();
+  await stranger.waitForURL(/#enseignant/); // sans compte, la page renvoie à la connexion
   const refused = await stranger.evaluate(async (r) => {
     const send = (action, body) =>
       fetch(`/api/rooms/${r}/${action}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "eduterm" }, body: JSON.stringify(body) }).then((x) => x.status);
     return [await send("plan", { title: "x", starts: Date.now(), minutes: 5 }), await send("cancel", {})];
   }, room);
   assert.deepEqual(refused, [403, 403]);
-  step("mes séances : programmées, modifiées, annulées ; invisibles pour un autre navigateur");
+  step("mes séances : programmées, modifiées, annulées ; invisibles sans compte");
+
+  // Le même compte sur un autre ordinateur.
+  const signIn = async (name, password, mode = "login") => {
+    const page = await open(name, `${BASE}/#enseignant`);
+    await page.locator("#sign").waitFor();
+    if (mode === "reset") {
+      await page.click("[data-mode=reset]");
+      await page.fill("#sign [name=rescue]", rescue);
+    }
+    await page.fill("#sign [name=login]", "prof.essai");
+    await page.fill("#sign [name=password]", password);
+    await page.click("#sign .primary");
+    return page;
+  };
+  const wrong = await signIn("mauvais", "mot de passe 2");
+  await wrong.locator("#sign .error", { hasText: "identifiant ou mot de passe incorrect" }).waitFor();
+  const home = await signIn("maison", "mot de passe 1");
+  await home.waitForURL(/seances/);
+  await home.locator("#current .session", { hasText: "TP Linux" }).waitFor();
+  await home.goto(`${BASE}/teacher?c=${room}`);
+  await home.waitForFunction(() => document.getElementById("title").textContent === "TP Linux");
+  await home.goto(`${BASE}/seances`);
+  await home.click("#password");
+  await home.fill("#secret [name=old]", "mot de passe 1");
+  await home.fill("#secret [name=next]", "mot de passe 2");
+  await home.click("#secret .primary");
+  await home.locator("#secret").waitFor({ state: "hidden" });
+  await agenda.goto(`${BASE}/seances`);
+  await agenda.waitForURL(/#enseignant/); // changer de mot de passe déconnecte les autres navigateurs
+  await home.click("#logout");
+  await home.waitForURL(`${BASE}/`);
+  assert.equal(await home.evaluate(() => fetch("/api/rooms").then((r) => r.status)), 401);
+
+  // Mot de passe oublié : le code de secours ne sert qu'une fois.
+  const forgot = await signIn("oubli", "mot de passe 3", "reset");
+  await forgot.locator("#rescue").waitFor();
+  assert.notEqual(await forgot.locator("#rescue-code").innerText(), rescue);
+  const again = await signIn("encore", "mot de passe 4", "reset");
+  await again.locator("#sign .error", { hasText: "incorrect" }).waitFor();
+
+  await agenda.fill("#sign [name=login]", "prof.essai");
+  await agenda.fill("#sign [name=password]", "mot de passe 3");
+  await agenda.click("#sign .primary");
+  await agenda.waitForURL(/seances/);
+  await agenda.locator("#current .session", { hasText: "TP Linux" }).waitFor();
+  await teacher.reload();
+  // Essais répétés : le compte se ferme pour 15 minutes, sans gêner ceux qui sont déjà connectés.
+  const limited = await stranger.evaluate(async () => {
+    const statuses = [];
+    for (let i = 0; i < 31; i++)
+      statuses.push((await fetch("/api/account/login", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "eduterm" }, body: JSON.stringify({ login: "prof.essai", proof: "0".repeat(64) }) })).status);
+    return statuses;
+  });
+  assert.deepEqual([limited[0], limited[30]], [403, 429]);
+  for (const page of [wrong, home, forgot, again]) await page.close();
+  step("compte : autre ordinateur, mot de passe changé, oublié, essais limités");
 
   async function join(name, hack) {
     const page = await open(name, `${BASE}/?c=${room}`);

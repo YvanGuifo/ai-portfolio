@@ -137,6 +137,14 @@ th { color: var(--dim); font-weight: 600; }
 .sessions#past .session { background: none; border: 1px solid var(--line); box-shadow: none; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 
+.modes { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-top: .5rem; }
+.entry form .link { width: auto; min-height: 40px; padding: 0; border: 0; background: none; color: var(--snow); text-decoration: underline; text-underline-offset: 3px; }
+#sign-note { margin-bottom: 1rem; }
+#rescue > * + * { margin-top: 1rem; }
+#rescue-code { display: block; padding: .8rem 1rem; border-radius: 10px; background: var(--night); font: 600 1.25rem ui-monospace, SFMono-Regular, Menlo, monospace; user-select: all; overflow-wrap: anywhere; }
+#secret h2 { margin-bottom: 1.25rem; }
+#secret form > p { margin-bottom: 1rem; }
+
 /* Boîtes de dialogue */
 dialog { width: min(34rem, 94vw); max-height: 94vh; padding: 1.5rem; border: 0; border-radius: 20px; background: var(--panel); color: var(--snow); box-shadow: 0 30px 90px rgb(3 12 15 / .7); }
 dialog::backdrop { background: rgb(5 17 21 / .72); }

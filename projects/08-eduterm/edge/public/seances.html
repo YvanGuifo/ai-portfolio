@@ -3,7 +3,7 @@
 <title>EduTerm : mes séances</title><link rel="icon" href="/img/icone.svg"><link rel="stylesheet" href="/style.css"><script type="module" src="/js/seances.js"></script></head>
 <body class="teacher">
 <div class="summit">
-<header><a class="brand" href="/">EduTerm</a></header>
+<header><a class="brand" href="/">EduTerm</a><span class="grow"></span><span id="login" class="badge"></span><button id="password">Mot de passe</button><button id="logout">Se déconnecter</button></header>
 <div class="agenda"><div><h1>Mes séances</h1>
 <dl class="figures"><div><dt>en cours</dt><dd id="n-current">0</dd></div><div><dt>programmées</dt><dd id="n-planned">0</dd></div><div><dt>passées</dt><dd id="n-past">0</dd></div></dl></div>
 <button id="new" class="primary">Nouvelle séance</button></div>
@@ -14,15 +14,22 @@
 <section id="current" class="sessions" hidden><h2>En cours</h2><ul></ul></section>
 <section id="planned" class="sessions" hidden><h2>Programmées</h2><ul></ul></section>
 <section id="past" class="sessions" hidden><h2>Passées</h2><ul></ul></section>
-<p class="dim">Cette liste est liée à ce navigateur : sur un autre ordinateur, elle sera vide.</p>
 </main>
 <dialog id="edit" aria-labelledby="edit-title"><form>
 <h2 id="edit-title"></h2>
 <label>Nom de la séance<input name="title" required maxlength="80"></label>
 <div class="pair"><label>Début<input name="starts" type="datetime-local" required></label><label>Durée, en minutes<input name="minutes" type="number" min="1" max="480" step="1" inputmode="numeric" required></label></div>
 <p id="edit-end" class="dim" role="status"></p>
-<label id="code-field">Code enseignant<input name="code" type="password" autocomplete="current-password"></label>
 <p class="error" role="alert"></p>
 <div class="actions"><button class="primary">Enregistrer</button><button id="edit-close" type="button">Fermer</button></div>
+</form></dialog>
+<dialog id="secret" aria-labelledby="secret-title"><form>
+<h2 id="secret-title">Changer de mot de passe</h2>
+<input name="login" autocomplete="username" hidden>
+<label>Mot de passe actuel<input name="old" type="password" required autocomplete="current-password"></label>
+<label>Nouveau mot de passe, 12 caractères au moins<input name="next" type="password" required minlength="12" autocomplete="new-password"></label>
+<p class="dim">Tes autres navigateurs seront déconnectés.</p>
+<p class="error" role="alert"></p>
+<div class="actions"><button class="primary">Changer</button><button id="secret-close" type="button">Fermer</button></div>
 </form></dialog>
 </body></html>

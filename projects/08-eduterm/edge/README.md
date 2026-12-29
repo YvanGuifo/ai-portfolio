@@ -49,8 +49,15 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
 - L'étudiant peut toujours recopier à la main une réponse trouvée ailleurs, ou faire envoyer par un
   programme des touches qui imitent une frappe. Une surveillance en salle reste nécessaire.
 - Deux étudiants ne sont pas identifiés par un compte : ils donnent leur nom. Un nom inventé reste possible.
-- L'accès de l'enseignant et sa liste de séances sont liés à son navigateur (cookie de 400 jours, renouvelé à
-  chaque visite de « Mes séances »). Effacer les cookies fait perdre cet accès.
+- L'enseignant a un compte (identifiant et mot de passe), utilisable sur tout ordinateur. Son navigateur étire le
+  mot de passe (PBKDF2-HMAC-SHA256, 600 000 tours, minimum conseillé par
+  [l'OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)) ; le relais ne garde
+  qu'une empreinte salée du résultat. Une connexion inutilisée expire après 30 jours.
+- Mot de passe oublié : seul le code de secours, affiché à la création du compte, permet d'en choisir un autre.
+  Aucun e-mail n'est demandé ni envoyé. Sans ce code, l'accès aux séances du compte est perdu.
+- Après 30 essais ratés, un compte refuse toute nouvelle connexion pendant 15 minutes. Une personne qui connaît
+  l'identifiant peut donc bloquer la connexion, mais pas déconnecter un enseignant déjà connecté.
+- Toute personne qui a le code enseignant peut créer un compte ; elle ne voit que ses propres séances.
 - Noms, matricules et travaux restent enregistrés chez Cloudflare, sans suppression automatique.
 
 ## Essayer en local
@@ -62,7 +69,7 @@ npm ci
 npm run build                    # assemble l'image Linux (environ 85 Mo) dans public/
 cp .dev.vars.example .dev.vars   # puis changer CREATE_CODE (12 caractères au moins)
 npm run dev                      # http://localhost:8787
-npm test                         # règles du journal
+npm test                         # règles du journal, des exports et des comptes
 node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
 ```
@@ -75,7 +82,7 @@ Il faut un compte Cloudflare gratuit, puis :
 npx wrangler login
 npm run build
 npx wrangler deploy
-npx wrangler secret put CREATE_CODE   # le code que les enseignants saisissent pour créer une classe
+npx wrangler secret put CREATE_CODE   # le code demandé une fois, pour créer un compte enseignant
 ```
 
 L'adresse obtenue (`https://eduterm-edge.<compte>.workers.dev`) est fixe.
