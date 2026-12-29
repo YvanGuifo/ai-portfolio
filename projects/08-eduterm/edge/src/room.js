@@ -4,7 +4,7 @@
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
 import { AWAY_MS, MAX_HOME, cleanMessage, duration, eraseTime, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
-import { MAX_COURSES } from "../public/js/course.js";
+import { HTML, MAX_COURSES } from "../public/js/course.js";
 import { cleanLevels } from "../public/js/grades.js";
 import { draw, randomInt } from "../public/js/subject.js";
 import { hashToken, randomText } from "./secrets.js";
@@ -25,7 +25,8 @@ const VISITS_AND_WORKS = `
 const MESSAGES = "CREATE TABLE messages (id INTEGER PRIMARY KEY, ts INTEGER, student INTEGER, text TEXT);";
 // AUTOINCREMENT : le numéro d'un document retiré ne resservira pas.
 const COURSES = `
-  CREATE TABLE courses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT, embed INTEGER, exam INTEGER, size INTEGER);
+  CREATE TABLE courses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT, embed INTEGER, exam INTEGER, size INTEGER,
+    subject INTEGER DEFAULT 0, type TEXT);
   CREATE TABLE course_parts (course INTEGER, part INTEGER, data BLOB, PRIMARY KEY (course, part));`;
 const PART = 256 * 1024; // un PDF est rangé et envoyé en morceaux : toute la classe peut l'ouvrir en même temps
 const MAX_COURSE_BYTES = 60 * 1024 * 1024;
@@ -57,6 +58,8 @@ export class Room extends DurableObject {
       if (!columns.includes("grid"))
         this.sql.exec(`ALTER TABLE room ADD COLUMN grid TEXT; ALTER TABLE runs ADD COLUMN checked TEXT; ${MARKS}`);
       if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'courses'")) this.sql.exec(COURSES);
+      else if (!this.#one("SELECT 1 FROM pragma_table_info('courses') WHERE name = 'subject'"))
+        this.sql.exec("ALTER TABLE courses ADD COLUMN subject INTEGER DEFAULT 0; ALTER TABLE courses ADD COLUMN type TEXT");
       if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'teachers'")) this.sql.exec(TEACHERS);
       if (!columns.includes("subject")) this.sql.exec(`ALTER TABLE room ADD COLUMN subject TEXT; ${SUBJECTS}`);
       if (!columns.includes("previous")) {
@@ -152,7 +155,10 @@ export class Room extends DurableObject {
     this.sql.exec("UPDATE room SET grid = ?, subject = ?, previous = ?", grid, subject, list);
     const source = this.#other(from);
     for (const c of courses)
-      this.sql.exec("INSERT INTO courses (id, name, url, embed, exam, size) VALUES (?, ?, ?, ?, ?, ?)", c.id, c.name, c.url, c.embed, c.exam, c.size);
+      this.sql.exec(
+        "INSERT INTO courses (id, name, url, embed, exam, size, subject, type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        c.id, c.name, c.url, c.embed, c.exam, c.size, c.subject, c.type,
+      );
     let parts;
     let last = { course: 0, part: 0 };
     do {
@@ -426,10 +432,18 @@ export class Room extends DurableObject {
   }
 
   // ------------------------------------------------------------- documents de cours
-  /** Ce que les étudiants peuvent ouvrir maintenant : pendant un TP noté, seulement les documents autorisés. */
+  /**
+   * Ce que les étudiants peuvent ouvrir maintenant : pendant un TP noté, seulement les documents autorisés. Un sujet se montre
+   * en séance libre ou pendant le TP noté, jamais les deux : personne ne lit l'épreuve à l'avance.
+   */
   #courses(all = false) {
-    return this.#all("SELECT * FROM courses WHERE ? OR exam = 1 ORDER BY id", Number(all || !this.#room().graded)).map((c) => ({
+    const graded = Number(Boolean(this.#room().graded));
+    return this.#all(
+      "SELECT * FROM courses WHERE ? OR CASE subject WHEN 1 THEN exam = ? ELSE exam = 1 OR ? = 0 END ORDER BY id",
+      Number(all), graded, graded,
+    ).map((c) => ({
       ...c,
+      subject: Boolean(c.subject),
       embed: Boolean(c.embed),
       exam: Boolean(c.exam),
     }));
@@ -444,19 +458,19 @@ export class Room extends DurableObject {
     return (await this.#isTeacher(token)) ? this.#courses(true) : null;
   }
 
-  async addCourse(token, { name, url = null, pdf = null, embed, exam }) {
+  async addCourse(token, { name, url = null, file = null, type = null, embed, exam, subject }) {
     if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
     const { n, bytes } = this.#one("SELECT count(*) AS n, coalesce(sum(size), 0) AS bytes FROM courses");
-    const size = pdf?.byteLength ?? 0;
+    const size = file?.byteLength ?? 0;
     if (n >= MAX_COURSES) return { error: `${MAX_COURSES} documents au plus par séance`, status: 409 };
-    if (bytes + size > MAX_COURSE_BYTES) return { error: "60 Mo de PDF au plus par séance", status: 409 };
+    if (bytes + size > MAX_COURSE_BYTES) return { error: "60 Mo de fichiers au plus par séance", status: 409 };
     this.ctx.storage.transactionSync(() => {
       const { id } = this.#one(
-        "INSERT INTO courses (name, url, embed, exam, size) VALUES (?, ?, ?, ?, ?) RETURNING id",
-        name, url, Number(embed), Number(exam), size,
+        "INSERT INTO courses (name, url, embed, exam, size, subject, type) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        name, url, Number(embed), Number(exam), size, Number(subject), type,
       );
       for (let part = 0; part * PART < size; part += 1)
-        this.sql.exec("INSERT INTO course_parts VALUES (?, ?, ?)", id, part, pdf.slice(part * PART, (part + 1) * PART));
+        this.sql.exec("INSERT INTO course_parts VALUES (?, ?, ?)", id, part, file.slice(part * PART, (part + 1) * PART));
     });
     this.#sendCourses();
     return {};
@@ -489,7 +503,7 @@ export class Room extends DurableObject {
         part += 1;
       },
     });
-    return { data };
+    return { data, type: found.type };
   }
 
   // ------------------------------------------------------------- sujets individualisés
@@ -738,7 +752,9 @@ export class Room extends DurableObject {
 
   #reading(id, run, { id: courseId, tab }) {
     const course = this.#courses().find((c) => c.id === courseId);
-    if (course) this.#trail(id, run, tab === true ? "cours ouvert dans un onglet" : "cours affiché", `${course.name} (${course.url ?? "PDF"})`, true);
+    if (!course) return;
+    const what = course.subject ? "sujet" : "cours";
+    this.#trail(id, run, `${what} ${tab === true ? "ouvert dans un onglet" : "affiché"}`, `${course.name} (${course.url ?? (course.type === HTML ? "page" : "PDF")})`, true);
   }
 
   #hello(ws, id) {

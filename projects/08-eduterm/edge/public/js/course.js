@@ -1,6 +1,7 @@
 // Documents de cours : règles communes au navigateur, au relais et aux tests. Aucun accès au DOM ni au réseau.
 
-export const MAX_PDF = 20 * 1024 * 1024;
+export const MAX_FILE = 20 * 1024 * 1024;
+export const HTML = "text/html";
 export const MAX_COURSES = 10;
 
 export const cleanName = (name) => (typeof name === "string" ? name.trim().slice(0, 80) : "");
@@ -27,3 +28,37 @@ export function framable(headers, origin) {
 
 /** Un PDF commence par « %PDF- » : le type annoncé par le navigateur ne suffit pas. */
 export const isPdf = (bytes) => new TextDecoder("latin1").decode(bytes.subarray(0, 5)) === "%PDF-";
+
+const TYPES = { __proto__: null, pdf: "application/pdf", md: "text/markdown", markdown: "text/markdown", html: HTML, htm: HTML };
+/** Type d'après l'extension, ou undefined : les navigateurs ne connaissent pas tous le type du Markdown. */
+export const fileType = (name) => TYPES[name.match(/\.(\w+)$/)?.[1].toLowerCase()];
+
+/** Une page envoyée par l'enseignant s'ouvre sans script, ni accès à EduTerm, même dans un onglet. */
+export const PAGE_POLICY = [
+  "sandbox allow-popups allow-popups-to-escape-sandbox", "default-src 'none'", "style-src 'unsafe-inline' https:",
+  "img-src data: https:", "font-src data: https:", "media-src data: https:", "frame-ancestors 'self'",
+].join("; ");
+
+/** Ce que cette politique, ou l'envoi d'un seul fichier, enlève à la page : à dire à l'enseignant. */
+export function losses(html) {
+  const images = html.match(/<img\b[^>]*?\ssrc\s*=\s*["']?(?!https:|data:|["'\s>])/gi)?.length ?? 0;
+  return [
+    images && `Attention, ${images > 1 ? `${images} images ne s'afficheront pas : elles sont` : "une image ne s'affichera pas : elle est"} hors du fichier. Utilise une adresse https ou un PDF.`,
+    /<script\b/i.test(html) && "Attention, les scripts de cette page ne s'exécuteront pas.",
+  ].filter(Boolean);
+}
+
+const STYLE = `body { max-width: 48rem; margin: 0 auto; padding: 1.25rem; color: #1c1c28; background: #fff; font: 1rem/1.6 system-ui, sans-serif; overflow-wrap: break-word; }
+h1, h2, h3 { line-height: 1.25; } img { max-width: 100%; } a { color: #8a2f12; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; background: #f1eff5; padding: .1em .3em; border-radius: 4px; }
+pre { padding: 1rem; overflow-x: auto; background: #f1eff5; border-radius: 8px; } pre code { padding: 0; }
+table { display: block; overflow-x: auto; border-collapse: collapse; } th, td { padding: .4rem .7rem; border: 1px solid #b9b4c7; text-align: left; }
+blockquote { margin-left: 0; padding-left: 1rem; border-left: 4px solid #b9b4c7; }`;
+
+/** Page web tirée d'un texte Markdown. Le HTML qu'il contient est gardé : la page s'ouvre sous PAGE_POLICY. */
+export function markdownPage(MarkdownIt, text, title) {
+  const md = new MarkdownIt({ html: true });
+  const source = text.replace(/^---\r?\n(?=[\w-]+:)[^]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, ""); // en-tête YAML des outils de cours
+  return `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><base target="_blank">
+<title>${md.utils.escapeHtml(title)}</title><style>${STYLE}</style><body>${md.render(source)}</body></html>`;
+}

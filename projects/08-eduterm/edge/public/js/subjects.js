@@ -1,12 +1,15 @@
 // Sujet de la séance, préparé par l'enseignant : une réserve d'exercices et leurs variantes.
 import { MAX_ANSWER, MAX_EXERCISES, MAX_TEXT, MAX_VARIANTS, checkReserve, draw, randomInt } from "./subject.js";
+import { setupDocuments, whenSelect } from "./courses.js";
 import { $, el, post, subjectView } from "./ui.js";
 
 const newId = () => crypto.randomUUID().slice(0, 8);
 
 /** `onSave` est appelé quand les sujets affichés ailleurs sur la page ont pu changer. */
 export function setupSubjects(room, isGraded, onSave) {
-  const form = $("subject").querySelector("form");
+  const form = $("s-form");
+  const documents = $("d-form");
+  const loadDocuments = setupDocuments(room, isGraded, "d", true);
   let dirty = false;
 
   const read = () => [...$("s-rows").children].map((row) => ({
@@ -61,15 +64,13 @@ export function setupSubjects(room, isGraded, onSave) {
   const blank = () => variant({ id: newId(), text: "", answer: "" });
 
   function exercise({ id, name, exam, variants }) {
-    const when = el("select", { name: "exam" }, el("option", { value: "0", textContent: "En séance libre" }), el("option", { value: "1", textContent: "Pendant un TP noté" }));
-    when.value = exam ? "1" : "0";
     const more = el("button", { type: "button", className: "more", textContent: "Ajouter une variante" });
     const remove = el("button", { type: "button", textContent: "Retirer cet exercice" });
     const list = el("div", { className: "variants" }, ...variants.map(variant));
     const node = el("fieldset", { className: "exercise" }, el("legend"),
       el("div", { className: "head" },
         el("label", {}, "Titre, facultatif", el("input", { name: "name", maxLength: 80, value: name })),
-        el("label", {}, "Quand le montrer", when)),
+        el("label", {}, "Quand le montrer", whenSelect(exam))),
       list, el("div", { className: "actions" }, more, remove));
     node.dataset.id = id;
     more.addEventListener("click", () => {
@@ -133,7 +134,9 @@ export function setupSubjects(room, isGraded, onSave) {
     $("s-rows").replaceChildren();
     $("s-save").disabled = true; // rien à enregistrer tant que la réserve n'est pas lue
     dirty = false;
+    documents.reset();
     $("subject").showModal();
+    loadDocuments();
     try {
       const response = await fetch(`/api/rooms/${room}/subject`);
       if (!response.ok) throw new Error(`lecture refusée (${response.status})`);
@@ -144,7 +147,9 @@ export function setupSubjects(room, isGraded, onSave) {
     }
     check();
   });
-  const leave = () => !dirty || confirm("Fermer sans enregistrer le sujet ? Tes changements seront perdus.");
+  const leave = () =>
+    (!dirty || confirm("Fermer sans enregistrer les exercices ? Tes changements seront perdus.")) &&
+    (!(documents.file.files.length || documents.url.value.trim()) || confirm("Tu as choisi un document sans cliquer sur « Ajouter ». Fermer quand même ?"));
   $("s-close").addEventListener("click", () => leave() && $("subject").close());
   $("subject").addEventListener("cancel", (event) => leave() || event.preventDefault());
 }
