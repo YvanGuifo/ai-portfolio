@@ -197,6 +197,12 @@ export function compareCommands(declared, replayed) {
 /** Durée d'un TP noté, en minutes : de 1 minute à 8 heures. */
 export const validMinutes = (n) => Number.isInteger(n) && n >= 1 && n <= 480;
 
+/** Temps majoré, en minutes accordées par heure d'épreuve : un tiers temps vaut 20. */
+export const EXTRA_TIME = [[0, "Aucun"], [15, "Un quart, 15 min par heure"], [20, "Tiers temps, 20 min par heure"], [30, "La moitié, 30 min par heure"], [60, "Temps doublé"]];
+export const validExtra = (n) => EXTRA_TIME.some(([value]) => value === n);
+/** Fin de l'épreuve pour un étudiant. Prolonger la classe prolonge aussi sa majoration. */
+export const personalEnd = (began, ends, extra) => (ends ? ends + Math.round(((ends - began) * extra) / 60) : null);
+
 /** Temps restant : « 1:29:05 », « 4:59 », et « 0:00 » une fois la fin passée. */
 export function formatLeft(ms) {
   const total = Math.max(0, Math.ceil(ms / 1000));
