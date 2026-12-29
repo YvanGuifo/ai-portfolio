@@ -8,6 +8,7 @@ import { HTML, MAX_COURSES } from "../public/js/course.js";
 import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels } from "../public/js/grades.js";
 import { draw, randomInt } from "../public/js/subject.js";
+import { answerTime, answered, chooseQuestions, shownQuiz } from "./questions.js";
 import { hashToken, randomText } from "./secrets.js";
 
 const MAX_STUDENTS = 80;
@@ -18,6 +19,7 @@ const LATE_MS = 30_000;
 const DAY_MS = 86_400_000;
 const AFTER_END_MS = 5000; // temps que le signal de fin arrive chez l'étudiant
 const MAX_WORK = 1_900_000; // une valeur SQLite est limitée à 2 Mo
+const LAST_ANSWERS_MS = 15_000; // temps que les dernières réponses arrivent, malgré une courte coupure
 const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le TP après la fin
 
 const VISITS_AND_WORKS = `
@@ -51,7 +53,7 @@ export class Room extends DurableObject {
       if (!this.#one("SELECT 1 FROM pragma_table_info('alerts') WHERE name = 'soft'"))
         this.sql.exec("ALTER TABLE alerts ADD COLUMN soft INTEGER");
       const columns = this.#all("SELECT name FROM pragma_table_info('room')").map((c) => c.name);
-      for (const name of ["began", "ends", "starts", "until", "keep", "erase", "removed", "model"])
+      for (const name of ["began", "ends", "starts", "until", "keep", "erase", "removed", "model", "ask"])
         if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
       if (!columns.includes("starts"))
         this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
@@ -66,6 +68,7 @@ export class Room extends DurableObject {
         this.sql.exec("ALTER TABLE courses ADD COLUMN subject INTEGER DEFAULT 0; ALTER TABLE courses ADD COLUMN type TEXT");
       if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'teachers'")) this.sql.exec(TEACHERS);
       if (!columns.includes("subject")) this.sql.exec(`ALTER TABLE room ADD COLUMN subject TEXT; ${SUBJECTS}`);
+      if (!this.#one("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'quiz'")) this.sql.exec("ALTER TABLE runs ADD COLUMN quiz TEXT");
       if (!columns.includes("list")) this.sql.exec("ALTER TABLE room ADD COLUMN list TEXT");
       if (!columns.includes("previous")) {
         this.sql.exec("ALTER TABLE room ADD COLUMN previous TEXT; ALTER TABLE students ADD COLUMN code TEXT");
@@ -117,10 +120,10 @@ export class Room extends DurableObject {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
           began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT,
-          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT);
+          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT, ask INTEGER);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT, extra INTEGER DEFAULT 0);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
-          closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT,
+          closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT, quiz TEXT,
           PRIMARY KEY (student, run)) WITHOUT ROWID;
         CREATE TABLE batches (student INTEGER, run INTEGER, seq INTEGER, ts INTEGER, events TEXT,
           PRIMARY KEY (student, run, seq)) WITHOUT ROWID;
@@ -419,6 +422,7 @@ export class Room extends DurableObject {
       subject: this.#received(student, run),
       files: run.files ? JSON.parse(run.files) : null,
       final: run.final ? JSON.parse(run.final) : null,
+      quiz: run.quiz ? JSON.parse(run.quiz) : null,
       events: this.#events(...where),
       commands: this.#all("SELECT ts, record FROM commands WHERE student = ? AND run = ? ORDER BY id", ...where).map(
         (c) => ({ ts: c.ts, ...JSON.parse(c.record) }),
@@ -765,7 +769,7 @@ export class Room extends DurableObject {
       delete who.away;
       this.#toTeachers({ t: "away", s: id, since: null });
     }
-    const run = on && !who.away && this.#open(id, runNumber);
+    const run = on && !who.away && (this.#open(id, runNumber) ?? this.#answering(id, runNumber));
     if (run) {
       const since = Date.now() - AWAY_MS;
       const kind = on === "fenêtre" ? "autre fenêtre utilisée" : "onglet quitté";
@@ -802,7 +806,7 @@ export class Room extends DurableObject {
 
   #hello(ws, id) {
     const run = this.#run(id);
-    const { title } = this.#room();
+    const { title, ask } = this.#room();
     const { name, hand, code } = this.#one("SELECT name, hand, code FROM students WHERE id = ?", id);
     this.#send(ws, {
       t: "hello",
@@ -816,6 +820,8 @@ export class Room extends DurableObject {
       ends: run.graded ? this.#endOf(id) : null,
       closing: Boolean(run.closing),
       submitted: Boolean(run.submitted),
+      ask: Boolean(run.graded && !run.submitted && ask),
+      quiz: this.#quiz(run),
       saved: this.#works(id, run.run),
       next: run.next,
       events: this.#events(id, run.run),
@@ -876,6 +882,7 @@ export class Room extends DurableObject {
         run: run.run,
         graded: Boolean(run.graded),
         submitted: run.submitted,
+        quiz: run.quiz ? (({ ends, sent }) => ({ ends, sent }))(JSON.parse(run.quiz)) : null,
         closing: Boolean(run.closing),
         ends: run.graded ? this.#endOf(s.id) : null,
         alerts: this.#all(
@@ -969,6 +976,40 @@ export class Room extends DurableObject {
     return run;
   }
 
+  /** Machine remise dont l'étudiant peut encore envoyer les réponses. */
+  #answering(id, runNumber) {
+    const run = this.#run(id);
+    return run.run === runNumber && this.#quiz(run) ? run : null;
+  }
+
+  /** Questions à montrer à l'étudiant, ou null s'il a répondu ou si le temps est passé. */
+  #quiz(run) {
+    const quiz = run.quiz && JSON.parse(run.quiz);
+    return quiz && !quiz.sent && Date.now() <= quiz.ends + LAST_ANSWERS_MS ? shownQuiz(quiz) : null;
+  }
+
+  #ask(id, run) {
+    const commands = this.#all("SELECT record FROM commands WHERE student = ? AND run = ? ORDER BY id", id, run).map((c) => JSON.parse(c.record));
+    const typed = this.#all("SELECT data FROM teacher_keys WHERE student = ? AND run = ? ORDER BY id", id, run).map((k) => k.data).join("");
+    const questions = chooseQuestions(commands, typed, randomInt);
+    const { extra } = this.#one("SELECT extra FROM students WHERE id = ?", id);
+    return { ends: Date.now() + answerTime(extra), questions, answers: questions.map(() => ""), pasted: questions.map(() => false), sent: null };
+  }
+
+  /** Brouillon enregistré au fil de la frappe ; après l'envoi (`done`) ou l'heure de fin, plus rien ne change. */
+  #answers(ws, id, data) {
+    const run = this.#answering(id, data.run);
+    const quiz = run && answered(JSON.parse(run.quiz), data);
+    if (quiz) {
+      if (data.done === true) quiz.sent = Date.now();
+      this.sql.exec("UPDATE runs SET quiz = ? WHERE student = ? AND run = ?", JSON.stringify(quiz), id, run.run);
+      if (!quiz.sent) return;
+      this.#toTeachers(this.#roster());
+    }
+    // Répondu aussi quand il est trop tard : la page arrête alors d'essayer.
+    if (data.done === true) this.#send(ws, { t: "answered", run: data.run, late: !quiz });
+  }
+
   #hand(id, on) {
     const { hand } = this.#one("SELECT hand FROM students WHERE id = ?", id);
     const next = on ? (hand ?? Date.now()) : null; // relever la main ne fait pas perdre sa place
@@ -980,6 +1021,7 @@ export class Room extends DurableObject {
   #fromStudent(ws, id, data) {
     if (data.t === "hand") return this.#hand(id, data.on === true); // possible aussi après la remise
     if (data.t === "away") return this.#away(ws, id, data.run, data.on); // le retour compte même après la remise
+    if (data.t === "answers") return this.#answers(ws, id, data);
     const run = this.#open(id, data.run);
     if (!run) return;
     if (data.t === "keys") this.#keys(ws, id, run, data);
@@ -1046,15 +1088,17 @@ export class Room extends DurableObject {
   #submit(ws, id, run, { files, final, next }) {
     if (!validFiles(files) || !Number.isInteger(final?.marks) || !Number.isInteger(final?.bytes) || !Number.isInteger(final.wait)) return;
     if (next !== run.next) return this.#send(ws, { t: "resend", run: run.run, next: run.next });
+    const quiz = run.graded && this.#room().ask ? this.#ask(id, run.run) : null;
     this.sql.exec(
-      "UPDATE runs SET submitted = ?, files = ?, final = ? WHERE student = ? AND run = ?",
+      "UPDATE runs SET quiz = ?, submitted = ?, files = ?, final = ? WHERE student = ? AND run = ?",
+      quiz && JSON.stringify(quiz),
       Date.now(),
       JSON.stringify(files),
       JSON.stringify({ marks: final.marks, bytes: final.bytes, wait: final.wait }),
       id,
       run.run,
     );
-    this.#send(ws, { t: "submitted", run: run.run });
+    this.#send(ws, { t: "submitted", run: run.run, quiz: quiz && shownQuiz(quiz), now: Date.now() });
     this.#settle();
     this.#toTeachers(this.#roster());
   }
@@ -1088,7 +1132,7 @@ export class Room extends DurableObject {
       }
       case "graded":
         if (data.on && data.minutes !== null && !validMinutes(data.minutes)) return;
-        this.#setGraded(Boolean(data.on), data.minutes);
+        this.#setGraded(Boolean(data.on), data.minutes, data.ask === true);
         break;
       case "extend": {
         const { graded, ends } = this.#room();
@@ -1137,11 +1181,12 @@ export class Room extends DurableObject {
   }
 
   /** Début : tout le monde repart d'une machine neuve. Fin : chaque navigateur remet son TP. */
-  #setGraded(on, minutes = null) {
+  #setGraded(on, minutes = null, ask = false) {
     if (this.#room().model) return;
     if (Boolean(this.#room().graded) === on) return;
     const now = Date.now();
     this.sql.exec("UPDATE room SET graded = ?, began = ?", Number(on), on ? now : null);
+    if (on) this.sql.exec("UPDATE room SET ask = ?", Number(ask)); // gardé à la fin : les remises arrivent juste après
     this.#setEnd(on && minutes ? now + minutes * 60_000 : null);
     for (const { id } of this.#all("SELECT id FROM students")) {
       if (on) {

@@ -7,7 +7,7 @@ import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { setupPlayer } from "./player.js";
 import { setupSubjects } from "./subjects.js";
-import { $, connect, countdown, el, post, showState, subjectView, terminal } from "./ui.js";
+import { $, connect, countdown, el, post, quizView, showState, subjectView, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const cards = new Map();
@@ -128,10 +128,13 @@ $("graded").addEventListener("click", () => {
   $("start").showModal();
 });
 $("start").addEventListener("close", () => {
-  if ($("start").returnValue === "go") link.send({ t: "graded", on: true, minutes });
+  if ($("start").returnValue === "go") link.send({ t: "graded", on: true, minutes, ask: $("ask").checked });
   $("start").returnValue = "";
 });
 $("more").addEventListener("click", () => link.send({ t: "extend", minutes: 5 }));
+
+/** L'heure est donnée en clair : ce texte reste juste même si la page de l'étudiant se ferme avant la fin. */
+const answersState = (quiz) => (quiz ? (quiz.sent ? ", réponses reçues" : `, questions jusqu'à ${hour(quiz.ends)}`) : "");
 
 let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 function roster(message) {
@@ -167,7 +170,7 @@ function roster(message) {
     card.time.value = student.extra;
     setText(card.timeNote, card.working && student.ends ? `Son épreuve se termine à ${hour(student.ends)}.` : "Compté sur la durée du TP noté, et gardé s'il reprend son travail dans la séance suivante.");
     card.state.textContent = student.submitted
-      ? `rendu à ${time(student.submitted)}`
+      ? `rendu à ${time(student.submitted)}${answersState(student.quiz)}`
       : student.online ? "en ligne" : "déconnecté";
     card.state.className = `badge ${student.submitted || student.online ? "ok" : "bad"}`;
     card.count = 0;
@@ -402,6 +405,15 @@ function showSubject(node, subject) {
   node.lastElementChild.replaceChildren(...subjectView(subject, true));
 }
 
+function showQuiz(quiz) {
+  $("v-quiz").hidden = !quiz;
+  if (!quiz) return;
+  $("v-quiz-state").textContent = quiz.sent
+    ? `Réponses envoyées à ${hour(quiz.sent)}.`
+    : `Réponses pas encore envoyées. Fin du temps à ${hour(quiz.ends)} ; ce qui était déjà écrit est affiché.`;
+  $("v-quiz-list").replaceChildren(...quizView(quiz));
+}
+
 function setControl(card, on, tell = true) {
   if (tell && card.controlled !== on) link.send({ t: "control", s: card.id, on });
   card.controlled = on;
@@ -518,9 +530,12 @@ async function review(card) {
   if (!$("verify").open) $("verify").showModal();
   $("verify").scrollTop = 0;
   notes.show(card.id);
-  $("v-subject").hidden = true;
+  $("v-subject").hidden = $("v-quiz").hidden = true;
   const response = await fetch(`/api/rooms/${room}/log/${card.id}`).catch(() => null);
-  if (response?.ok && reviewed === card) showSubject($("v-subject"), (await response.json()).subject);
+  const log = response?.ok && (await response.json());
+  if (!log || reviewed !== card) return;
+  showSubject($("v-subject"), log.subject);
+  showQuiz(log.quiz);
 }
 
 async function verify(card) {
