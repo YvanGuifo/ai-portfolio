@@ -64,6 +64,7 @@ function row(room, state) {
       button("Modifier", () => edit(room)),
     );
   if (state === "planned" && !room.students) actions.append(button("Annuler la séance", () => cancel(room)));
+  else actions.append(button("Supprimer", () => askRemoval(room)));
 
   const facts = [
     state !== "planned" || room.students ? plural(room.students, "étudiant") : "Personne n'a encore rejoint",
@@ -120,6 +121,35 @@ async function cancel(room) {
     $("problem").textContent = `Séance non annulée : ${e.message}`;
   }
 }
+
+const removal = $("remove").querySelector("form");
+let removed = null; // séance à supprimer
+function askRemoval(room) {
+  removed = room;
+  removal.reset();
+  removal.querySelector(".error").textContent = "";
+  $("r-title").textContent = `Supprimer « ${room.title} » ?`;
+  $("r-count").textContent = room.students
+    ? `${plural(room.students, "étudiant")} : nom, matricule, présence, touches, commandes, fichiers remis, messages, notes et commentaires seront effacés, avec les cours de la séance.`
+    : "Aucun étudiant n'a rejoint cette séance. Ses cours seront effacés.";
+  $("r-online").textContent = room.online ? `Étudiants en ligne : ${room.online}. Leur terminal s'arrêtera aussitôt.` : "";
+  $("r-open").href = `/teacher?c=${room.id}`;
+  $("remove").showModal();
+}
+removal.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = removal.querySelector(".danger");
+  button.disabled = true;
+  try {
+    await post(`/api/rooms/${removed.id}/remove`, {});
+    $("remove").close();
+    await load();
+  } catch (e) {
+    removal.querySelector(".error").textContent = `Séance non supprimée : ${e.message}`;
+  }
+  button.disabled = false;
+});
+$("remove-close").addEventListener("click", () => $("remove").close());
 
 form.addEventListener("input", end);
 form.addEventListener("submit", async (event) => {

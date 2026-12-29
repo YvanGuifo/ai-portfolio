@@ -72,8 +72,8 @@ export function connect(path, { onText, onBinary = () => {}, onState }) {
       onState("en ligne");
     };
     ws.onmessage = ({ data }) => (typeof data === "string" ? onText(JSON.parse(data)) : onBinary(new Uint8Array(data)));
-    ws.onclose = ({ code }) => {
-      if (code === 4001) return onState("remplacée");
+    ws.onclose = ({ code, reason }) => {
+      if (code === 4001) return onState(reason);
       onState("hors ligne");
       setTimeout(open, delay);
       delay = Math.min(delay * 2, 10_000);

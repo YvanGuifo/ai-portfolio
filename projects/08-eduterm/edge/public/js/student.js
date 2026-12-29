@@ -86,6 +86,15 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       if (session) session.locked = true;
       notice("Ton terminal est ouvert dans une autre page. Recharge celle-ci pour le reprendre ici.");
     }
+    if (state === "supprimée") {
+      session = null; // arrête aussi un démarrage ou un envoi en cours
+      $("boot").classList.add("done");
+      $("mode").hidden = $("submit").hidden = $("hand").hidden = true;
+      clock(null);
+      showCourses([]);
+      localStorage.removeItem(READ);
+      notice("Cette séance n'existe plus : l'enseignant l'a supprimée, ou le lien est incorrect.");
+    }
   },
   onText(message) {
     if (message.t === "hello") return hello(message);

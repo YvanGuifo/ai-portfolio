@@ -144,12 +144,26 @@ export class Room extends DurableObject {
     return true;
   }
 
-  /** Seule une séance où personne n'est entré peut disparaître : jamais le travail d'un étudiant. */
+  /** Annuler ne fait jamais disparaître le travail d'un étudiant arrivé entre-temps : pour cela, il faut supprimer. */
   async cancel(token) {
     if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
     if (this.#one("SELECT 1 FROM students")) return { error: "des étudiants ont déjà rejoint cette séance", status: 409 };
-    for (const ws of this.ctx.getWebSockets()) ws.close(4001, "annulée");
-    await this.ctx.storage.deleteAll();
+    return this.#erase();
+  }
+
+  /** Efface la séance et tout ce que les étudiants y ont laissé. */
+  async remove(token) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    if (this.#room().graded) return { error: "un TP noté est en cours : termine-le d'abord", status: 409 };
+    return this.#erase();
+  }
+
+  async #erase() {
+    for (const ws of this.ctx.getWebSockets()) {
+      ws.serializeAttachment({ role: "closed" }); // plus aucune table où noter son départ
+      ws.close(4001, "supprimée");
+    }
+    await this.ctx.storage.deleteAll(); // l'alarme comprise
     return {};
   }
 
@@ -380,6 +394,13 @@ export class Room extends DurableObject {
   async fetch(request) {
     const role = request.headers.get("X-Role");
     const token = request.headers.get("X-Token");
+    if (!this.#exists()) {
+      // Un refus ferait revenir sans fin une page restée ouverte : on lui dit d'arrêter.
+      const { 0: client, 1: server } = new WebSocketPair();
+      server.accept();
+      server.close(4001, "supprimée");
+      return new Response(null, { status: 101, webSocket: client });
+    }
     let who;
     if (role === "teacher") {
       if (!(await this.#isTeacher(token))) return new Response("accès refusé", { status: 403 });

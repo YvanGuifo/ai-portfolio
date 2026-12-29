@@ -16,6 +16,10 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Mes séances** : la liste de ses séances en cours, programmées et passées. Une séance se crée tout de suite
   ou à l'avance (date, heure, durée) ; elle peut être modifiée, et annulée tant que personne n'est entré.
   L'horaire sert à classer la liste : il ne démarre pas un TP noté et n'empêche pas d'entrer.
+- **Supprimer une séance** : efface la séance, ses cours et tout ce que les étudiants y ont laissé (nom, matricule,
+  présence, touches, travaux, messages, notes). Impossible pendant un TP noté. Les fichiers déjà exportés ne sont
+  pas concernés. Rien ne s'efface tout seul : l'enseignant décide quand supprimer. Cloudflare permet encore de
+  restaurer la base [pendant 30 jours](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
 - L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
 - **À voir maintenant** : les mains levées, dans l'ordre d'appel, puis les étudiants connectés sans activité depuis
   5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être
@@ -88,6 +92,7 @@ npm run dev                      # http://localhost:8787
 npm test                         # règles du journal, des exports et des comptes
 node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
+node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
 

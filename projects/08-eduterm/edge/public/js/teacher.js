@@ -26,6 +26,7 @@ fetch("/api/account").then(async (r) => {
 const link = connect(`/api/rooms/${room}/ws/teacher`, {
   onState(state) {
     showState(state);
+    if (state === "supprimée") return location.replace("/seances");
     if (state === "en ligne") for (const card of cards.values()) setControl(card, false, false);
     if (state === "en ligne" && opened) link.send({ t: "watch", s: opened.id });
   },

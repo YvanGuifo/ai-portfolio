@@ -69,8 +69,8 @@ export default {
       return done ? json({}) : json({ error: "accès refusé" }, 403);
     }
 
-    if (request.method === "POST" && action === "cancel") {
-      const result = await target.cancel(teacherToken);
+    if (request.method === "POST" && (action === "cancel" || action === "remove")) {
+      const result = await target[action](teacherToken);
       if (result.error) return json({ error: result.error }, result.status);
       await (await space(env, teacherToken)).remove(room);
       return json({});
