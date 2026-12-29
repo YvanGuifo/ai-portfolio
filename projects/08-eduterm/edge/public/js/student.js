@@ -39,12 +39,77 @@ const clock = countdown((left) => {
   if (left === null) return void ($("warning").hidden = true);
   $("left").textContent = formatLeft(left);
   $("clock").classList.toggle("soon", left <= 300_000);
+  if (quiz && left <= 0) return sendAnswers(true);
   // Deux rappels seulement, pour ne pas gêner : à 5 minutes et à 1 minute de la fin.
-  const step = left <= 0 ? 0 : left <= 60_000 ? 1 : left <= 300_000 ? 5 : 0;
-  if (step !== warned) $("warning").textContent = step ? `Il reste moins de ${step === 1 ? "1 minute" : "5 minutes"} : ton travail sera remis automatiquement.` : "";
+  const step = left <= 0 ? 0 : left <= 60_000 ? 1 : left <= 300_000 && !quiz ? 5 : 0;
+  if (step !== warned) $("warning").textContent = step ? `Il reste moins de ${step === 1 ? "1 minute" : "5 minutes"} : ${quiz ? "tes réponses seront envoyées" : "ton travail sera remis"} automatiquement.` : "";
   warned = step;
   $("warning").hidden = !step;
 });
+// Questions posées à la remise. Le brouillon part au fil de la frappe : une panne ne fait presque rien perdre.
+const DRAFT_EVERY = 5000;
+let quiz = null; // { run, done, timer, pasted }
+const answerBoxes = () => [...$("q-list").querySelectorAll("textarea")];
+
+function ask(run, shown, now) {
+  if (!shown) return closeQuiz();
+  if (quiz?.run !== run) {
+    quiz = { run, done: false, timer: null, pasted: shown.questions.map(() => false) };
+    const mine = quiz;
+    $("q-list").replaceChildren(...shown.questions.map(({ cmd, text }, i) => {
+      const box = el("textarea", { id: `q-${i}`, rows: 4, maxLength: 1500, value: shown.answers[i], spellcheck: false });
+      box.addEventListener("input", ({ inputType }) => {
+        if (/^insertFrom(Paste|Drop)/.test(inputType)) mine.pasted[i] = true;
+        mine.timer ??= setTimeout(() => sendAnswers(false), DRAFT_EVERY);
+      });
+      // Une question sans commande porte sur le TP entier.
+      return el("li", {}, cmd ? el("pre", { id: `q-cmd-${i}`, textContent: cmd }) : "", el("label", { htmlFor: box.id, textContent: text }), box);
+    }));
+    for (const box of answerBoxes()) if ($(box.id.replace("q-", "q-cmd-"))) box.setAttribute("aria-describedby", box.id.replace("q-", "q-cmd-"));
+    $("q-state").textContent = "";
+    $("quiz").hidden = false;
+    $("q-title").focus(); // pas dans une réponse : l'étudiant tape peut-être encore dans son terminal
+  } else sendAnswers(quiz.done); // reconnexion : le relais a pu manquer le dernier envoi
+  if (!quiz.done) clock(shown.ends, now);
+}
+
+function sendAnswers(done) {
+  if (!quiz) return;
+  clearTimeout(quiz.timer);
+  quiz.timer = null;
+  if (done && !quiz.done) {
+    quiz.done = true;
+    clock(null);
+    for (const node of $("quiz").querySelectorAll("textarea, button")) node.disabled = true;
+    $("q-state").textContent = "Envoi de tes réponses…";
+  }
+  const sent = link.send({ t: "answers", run: quiz.run, answers: answerBoxes().map((b) => b.value), pasted: quiz.pasted, done: quiz.done });
+  if (quiz.done) quiz.timer = setTimeout(() => sendAnswers(true), 2000); // jusqu'à la confirmation du relais
+  else $("q-state").textContent = sent ? `Brouillon envoyé à ${hour(Date.now())}.` : "Connexion coupée : garde cette page ouverte, l'envoi reprendra.";
+}
+
+function closeQuiz(late = false) {
+  if (!quiz) return;
+  clearTimeout(quiz.timer);
+  quiz = null;
+  $("quiz").hidden = true;
+  for (const node of $("quiz").querySelectorAll("button")) node.disabled = false;
+  $("q-list").replaceChildren();
+  clock(null);
+  if (session?.done) notice(farewell(late ? "Le temps est passé : seul ton dernier brouillon enregistré est gardé. " : ""));
+}
+
+/** Ce qu'il reste à faire à l'étudiant une fois ses fichiers reçus. */
+const farewell = (before = "") => {
+  if (quiz) return "TP remis. Il te reste à répondre aux questions ci-dessous.";
+  return session.delivered ? `TP remis. ${before}Ton travail est enregistré, tu peux fermer cette page.` : `TP remis. ${before}Envoi de tes fichiers, garde cette page ouverte…`;
+};
+$("quiz").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const empty = answerBoxes().filter((b) => !b.value.trim()).length;
+  if (confirm(`Envoyer tes réponses ? Tu ne pourras plus les modifier.${empty ? ` Il y a ${empty} question${empty > 1 ? "s" : ""} sans réponse.` : ""}`)) sendAnswers(true);
+});
+
 const hour = (ts) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
 // Affiché seulement quand le relais l'a confirmé : l'étudiant ne doit pas attendre pour rien.
@@ -100,6 +165,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       notice("Ton terminal est ouvert dans une autre page. Recharge celle-ci pour le reprendre ici.");
     }
     if (state === "supprimée" || state === "non inscrit") {
+      closeQuiz();
       session = null; // arrête aussi un démarrage ou un envoi en cours
       $("boot").classList.add("done");
       $("mode").hidden = $("submit").hidden = $("hand").hidden = $("keep").hidden = true;
@@ -127,13 +193,18 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       return submit();
     }
     if (message.t === "end") return clock(session?.done ? null : message.ends, message.now);
+    if (message.t === "answered") return void (message.run === quiz?.run && closeQuiz(message.late));
     if (!session || message.run !== session.run) return;
     if (message.t === "collect") {
       if (session.ready) save(session).catch(() => {}); // l'enseignant verra que rien n'est arrivé
     } else if (message.t === "tkey") input(message.data, message.id);
     else if (message.t === "ack") session.batches = session.batches.filter((b) => b.seq >= message.next);
     else if (message.t === "resend") sendBatches();
-    else if (message.t === "submitted") finished();
+    else if (message.t === "submitted") {
+      if (session.done) return;
+      finished();
+      if (message.quiz) ask(message.run, message.quiz, message.now);
+    }
   },
 });
 
@@ -151,6 +222,7 @@ async function hello(message) {
   reader.subject(message.subject);
   if (away) link.send({ t: "away", run: message.run, on: away }); // nouvelle connexion ou nouvelle machine
   clock(message.submitted || message.closing ? null : message.ends, message.now);
+  ask(message.run, message.quiz, message.now);
   if (session?.run === message.run) {
     session.batches = session.batches.filter((b) => b.seq >= message.next);
     session.known = message.commands;
@@ -158,6 +230,7 @@ async function hello(message) {
     if (session.ready) sendCommands(session);
     sendScreen(true);
     if (message.closing && !message.submitted) submit();
+    if (message.submitted && session.ready && !session.done) finished(); // confirmation perdue dans une coupure
     return;
   }
   const old = session;
@@ -217,7 +290,7 @@ async function hello(message) {
   $("boot").classList.add("done");
   sendCommands(s);
   if (s.locked) return finished();
-  notice(message.graded ? "TP noté : la machine est neuve, tes touches et tes sorties de cette page sont enregistrées." : message.saved.includes("start") && !message.events.length ? "Tes fichiers de la séance précédente sont là." : "");
+  notice(message.graded ? `TP noté : la machine est neuve, tes touches et tes sorties de cette page sont enregistrées.${message.ask ? " À la remise, tu auras quelques minutes pour répondre à 3 questions sur tes propres commandes." : ""}` : message.saved.includes("start") && !message.events.length ? "Tes fichiers de la séance précédente sont là." : "");
   for (const [text, teacher] of s.queued.splice(0)) input(text, teacher);
   term.focus();
   if (s.closing) submit();
@@ -358,7 +431,7 @@ setInterval(() => session && homeDue(session, performance.now()) && keep(session
 /** La remise est déjà acquise (touches et empreintes) : ici on ajoute seulement une copie des fichiers. */
 async function deliver(s) {
   for (let i = 0; i < 5 && session === s; i += 1) {
-    notice("TP remis. Envoi de tes fichiers, garde cette page ouverte…");
+    notice(farewell());
     try {
       await save(s);
       break;
@@ -366,7 +439,8 @@ async function deliver(s) {
       await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
     }
   }
-  if (session === s) notice("TP remis. Ton travail est enregistré, tu peux fermer cette page.");
+  s.delivered = true;
+  if (session === s) notice(farewell());
 }
 
 term.onData((text) => input(text));

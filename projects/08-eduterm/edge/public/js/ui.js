@@ -43,7 +43,7 @@ export function countdown(show) {
     clearInterval(timer);
     if (!ends) return show(null);
     const end = performance.now() + ends - now;
-    const tick = () => show(end - performance.now());
+    const tick = () => show(Math.floor(end - performance.now())); // entier : un arrondi flottant afficherait une seconde de trop
     timer = setInterval(tick, 1000);
     tick();
   };
@@ -57,6 +57,17 @@ export function subjectView(subject, answers = false) {
       answers ? el("p", { className: "dim", textContent: `Variante ${exercise.number}` }) : "",
       el("p", { className: "text", textContent: exercise.text }),
       answers ? el("p", { className: "text answer" }, el("strong", { textContent: "Réponse attendue : " }), exercise.answer || "non précisée") : ""));
+}
+
+/** Réponses d'un étudiant à côté des pistes de correction. Texte de l'étudiant : jamais lu comme du HTML. */
+export function quizView({ questions, answers, pasted }) {
+  return questions.map(({ about, cmd, text, hint }, i) =>
+    el("li", { className: "exercise" },
+      el("p", {}, el("strong", { textContent: about }), ` : ${text}`),
+      cmd ? el("pre", { textContent: cmd }) : "",
+      el("p", { className: "text answer", textContent: answers[i] || "Pas de réponse." }),
+      pasted[i] ? el("p", { className: "badge warn", textContent: "Contient du texte collé" }) : "",
+      el("p", { className: "dim", textContent: `À chercher : ${hint}` })));
 }
 
 export async function post(path, data) {

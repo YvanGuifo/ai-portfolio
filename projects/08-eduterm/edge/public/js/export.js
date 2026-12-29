@@ -63,6 +63,9 @@ async function folder(log, files, screen, declared = log.files) {
   ];
   if (log.subject?.length)
     entries.push([`${base}/sujet.txt`, log.subject.map((e, i) => `${exerciseTitle(e, i)} (variante ${e.number})\n\n${e.text}\n\nRéponse attendue : ${e.answer || "non précisée"}\n`).join("\n\n")]);
+  if (log.quiz)
+    entries.push([`${base}/reponses.txt`, `${log.quiz.sent ? `Envoyées le ${stamp(log.quiz.sent)}` : "Pas envoyées par l'étudiant avant la fin : brouillon gardé"}\n\n${log.quiz.questions.map((q, i) =>
+      `${i + 1}. ${q.about} : ${q.text}\n${q.cmd ? `\n    ${q.cmd.replaceAll("\n", "\n    ")}\n` : ""}\nRéponse${log.quiz.pasted[i] ? " (contient du texte collé)" : ""} : ${log.quiz.answers[i] || "aucune"}\n\nÀ chercher : ${q.hint}\n`).join("\n\n")}`]);
   if (screen) entries.push([`${base}/ecran.txt`, await transcript(await gunzip(screen))]);
   if (files) {
     const list = parseFiles(new TextDecoder().decode(await gunzip(files)));
@@ -78,6 +81,7 @@ const README = `Export EduTerm
 presence.csv        liste de présence (matricules tapés par les étudiants, identité non vérifiée)
 Un dossier par étudiant :
   sujet.txt         énoncé reçu par l'étudiant et réponse attendue, s'il y a un sujet : à ne pas lui transmettre
+  reponses.txt      questions sur ses commandes, ses réponses et les pistes de correction, si tu les avais demandées
   commandes.txt     commandes tapées, avec l'heure de réception
   ecran.txt         texte affiché par son terminal
   fichiers/         contenu de son dossier personnel (fichiers de 1 Mo au plus)

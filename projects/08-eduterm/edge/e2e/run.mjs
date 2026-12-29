@@ -288,6 +288,7 @@ try {
   await teacher.click("#graded");
   await teacher.getByRole("button", { name: "1 h 30" }).click();
   await teacher.screenshot({ path: "e2e/out/duree.png" });
+  await teacher.uncheck("#ask"); // les questions ont leur propre essai, explique.mjs
   await teacher.click("#go");
   await Promise.all([ready(alice, "TP noté"), ready(bob, "TP noté")]);
   assert.match(await alice.locator("#left").innerText(), /^1:2\d:\d\d$/);

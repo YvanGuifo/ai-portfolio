@@ -16,6 +16,7 @@
 <h2 id="start-title">Démarrer un TP noté</h2>
 <fieldset><legend>Durée</legend><div class="choices" id="choices"></div>
 <label class="custom">Autre durée, en minutes<input id="minutes" type="number" min="1" max="480" step="1" inputmode="numeric" value="90"></label></fieldset>
+<label class="tick"><input id="ask" type="checkbox" checked>À la remise, poser à chacun 3 questions sur ses propres commandes (6 minutes de plus, sans toucher au TP rendu)</label>
 <p id="start-end" role="status"></p>
 <p class="dim">Chaque étudiant reçoit une machine neuve et perd ses fichiers actuels. À la fin du temps, les travaux sont remis automatiquement.</p>
 <div class="actions"><button id="go" class="primary" value="go">Lancer pour toute la classe</button><button value="cancel" formnovalidate>Annuler</button></div>
@@ -80,7 +81,7 @@
 <dialog id="attendance" aria-labelledby="a-title"><div class="card-head"><h2 id="a-title">Liste de présence</h2><span class="grow"></span><button id="a-save" class="primary">Exporter en CSV</button><button id="a-close">Fermer</button></div>
 <div class="table"><table><thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Arrivée</th><th scope="col">Départ</th><th scope="col">Connecté</th><th scope="col">TP noté</th></tr></thead><tbody id="a-rows"></tbody></table></div>
 <p class="dim"><span id="a-note"></span> L'identité n'est pas vérifiée.</p></dialog>
-<dialog id="verify" aria-labelledby="v-title"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-run">Vérifier ce travail</button><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><details id="v-subject" hidden><summary>Sujet reçu et réponses attendues</summary><div></div></details><div class="review"><div class="replay"><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div>
+<dialog id="verify" aria-labelledby="v-title"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-run">Vérifier ce travail</button><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><details id="v-subject" hidden><summary>Sujet reçu et réponses attendues</summary><div></div></details><div class="review"><div class="replay"><details id="v-quiz" open hidden><summary>Ce que l'étudiant dit de son travail</summary><p id="v-quiz-state" class="dim"></p><ol id="v-quiz-list"></ol><p class="dim">Une bonne réponse n'est pas une preuve : quelqu'un d'autre ou une IA a pu aider. En cas de doute, pose une question à l'oral.</p></details><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div>
 <section id="player" aria-label="Lecteur du TP" hidden>
 <div class="controls"><button id="p-play" type="button" class="primary">Lire</button><label>Vitesse<select id="p-speed"><option value="1">× 1</option><option value="2">× 2</option><option value="5" selected>× 5</option><option value="10">× 10</option><option value="30">× 30</option></select></label><span id="p-time"></span></div>
 <div class="timeline"><div id="p-track" aria-hidden="true"></div><input id="p-range" type="range" min="0" step="1" aria-label="Position dans le TP"></div>
