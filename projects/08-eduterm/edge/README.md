@@ -1,0 +1,108 @@
+# EduTerm dans le navigateur (maquette)
+
+Le terminal Linux tourne **dans l'onglet de l'étudiant**, grâce à l'émulateur
+[v86](https://github.com/copy/v86). Il n'y a donc ni serveur à louer, ni conteneur par étudiant. Un petit
+relais [Cloudflare Workers](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+transmet les écrans à l'enseignant et conserve le journal des touches.
+
+Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie pas.
+
+| Prise en main | Vérification d'un TP noté |
+|---|---|
+| ![prise en main](docs/prise-en-main.png) | ![vérification](docs/verification.png) |
+
+## Ce que voit l'enseignant
+
+- **Mes séances** : la liste de ses séances en cours, programmées et passées. Une séance se crée tout de suite
+  ou à l'avance (date, heure, durée) ; elle peut être modifiée, et annulée tant que personne n'est entré.
+  L'horaire sert à classer la liste : il ne démarre pas un TP noté et n'empêche pas d'entrer.
+- L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
+- **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
+  ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
+  déconnexion, ou de touches envoyées en décalage ou après la fin.
+- **Compte à rebours** visible par l'enseignant et par les étudiants, qui sont prévenus à 5 minutes et à
+  1 minute de la fin. « Ajouter 5 minutes » prolonge l'épreuve pour toute la classe. À zéro, les travaux
+  sont remis automatiquement : c'est le relais qui tient l'heure, même si l'enseignant a fermé son onglet.
+- **Vérifier** : son navigateur rejoue les touches de l'étudiant dans la même machine Linux, puis
+  compare les commandes et les fichiers. Le résultat à noter est celui de cette relecture.
+
+- **Liste de présence** : matricule et nom déclarés, première connexion, dernière déconnexion, durée de
+  connexion, heure de remise. Export CSV pour Excel. Un étudiant jamais venu n'y figure pas.
+- **Exporter les travaux** : un ZIP avec un dossier par étudiant (commandes, texte du terminal, fichiers de
+  1 Mo au plus, alertes). En TP noté, les fichiers partent une seule fois, à la remise, et l'export les compare
+  aux empreintes remises. Hors TP noté, ils sont demandés aux étudiants connectés au moment de l'export.
+  Ces éléments viennent du navigateur de l'étudiant : le résultat fiable est « Exporter cette relecture »,
+  proposé à la fin d'une vérification.
+
+## Ce que la vérification garantit, et ce qu'elle ne garantit pas
+
+L'étudiant contrôle son navigateur : il peut modifier son écran, sa liste de commandes ou ses fichiers.
+Il ne peut pas modifier ce que le relais a déjà reçu, et une touche non transmise n'existe pas dans la
+relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
+
+- Un écart est un **signal à examiner**, pas une preuve. Une commande qui dépend de l'heure (`date`),
+  d'un vrai hasard ou de la vitesse de la machine peut donner un autre résultat à la relecture.
+- Essai de fausse alerte : un même TP honnête (347 touches, 10 commandes, avec vi, Python, git et Ctrl+C)
+  rejoué 14 fois a donné 14 fois les mêmes fichiers et commandes, comme une saisie automatique de 4 127
+  touches rejouée 2 fois. Ces essais ont eu lieu sur une seule machine, avec Chromium.
+- Si l'étudiant recharge sa page, sa machine est reconstruite de la même façon, en rejouant ses touches.
+- L'étudiant peut toujours recopier à la main une réponse trouvée ailleurs, ou faire envoyer par un
+  programme des touches qui imitent une frappe. Une surveillance en salle reste nécessaire.
+- Deux étudiants ne sont pas identifiés par un compte : ils donnent leur nom. Un nom inventé reste possible.
+- L'accès de l'enseignant et sa liste de séances sont liés à son navigateur (cookie de 400 jours, renouvelé à
+  chaque visite de « Mes séances »). Effacer les cookies fait perdre cet accès.
+- Noms, matricules et travaux restent enregistrés chez Cloudflare, sans suppression automatique.
+
+## Essayer en local
+
+Node.js 22 ou plus récent.
+
+```bash
+npm ci
+npm run build                    # assemble l'image Linux (environ 85 Mo) dans public/
+cp .dev.vars.example .dev.vars   # puis changer CREATE_CODE (12 caractères au moins)
+npm run dev                      # http://localhost:8787
+npm test                         # règles du journal
+node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
+npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
+```
+
+## Mettre en ligne
+
+Il faut un compte Cloudflare gratuit, puis :
+
+```bash
+npx wrangler login
+npm run build
+npx wrangler deploy
+npx wrangler secret put CREATE_CODE   # le code que les enseignants saisissent pour créer une classe
+```
+
+L'adresse obtenue (`https://eduterm-edge.<compte>.workers.dev`) est fixe.
+
+**Ne pas reconstruire l'image entre un TP noté et sa vérification** : la relecture exige exactement la
+même image, et chaque construction en produit une nouvelle.
+
+## Limites
+
+- Linux 32 bits (Alpine) avec bash, git, Python 3, et des commandes d'Ubuntu ajoutées par `guest/packages.json` :
+  outils GNU, `man` (pages en français quand elles existent), `gcc` 7, `make`, `nano`, `vim`, `file`, `ps`, `top`…
+  Absents : `sudo` (l'étudiant ne doit pas pouvoir modifier le suivi), `gdb`, `perl`, et tout ce qui demande
+  un réseau (`apt`, `ssh`, `curl`).
+- Compiler un petit programme C a pris 3 à 5 s lors de l'essai. `gcc -static` n'est pas possible.
+- Les calculs sont lents : une boucle bash de 100 000 tours a pris 28 s lors de l'essai.
+- Environ 85 Mo à télécharger au premier chargement ; l'onglet a pris environ 750 Mo de mémoire, avec une pointe à 1 Go au démarrage.
+- Quota gratuit de Cloudflare, par compte et par jour : 100 000 requêtes (20 messages WebSocket reçus comptent
+  pour une) et 100 000 lignes écrites dans la base. L'écriture est la limite la plus proche :
+  - pire cas, 40 étudiants qui tapent sans arrêt pendant 2 h, avec une commande toutes les 10 s :
+    40 × (900 envois + 720 commandes) = 64 800 lignes, donc un seul TP par jour ;
+  - hypothèse de 30 % du temps à taper et 100 commandes par étudiant : 40 × 370 = 14 800 lignes, soit 6 TP.
+  Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
+- Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
+- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
+
+## Licences
+
+v86 (BSD-2-Clause), xterm.js (MIT), polices Bodoni Moda et Hanken Grotesk (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
+les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`. Les paquets
+Ubuntu y sont listés avec leur version (`ubuntu-packages.json`) ; leurs sources sont sur archive.ubuntu.com.

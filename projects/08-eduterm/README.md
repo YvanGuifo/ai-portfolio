@@ -26,6 +26,9 @@ façon transparente pour l'étudiant.
 - Comptes : import d'une liste d'étudiants, mots de passe initiaux générés, JWT en cookie
   HttpOnly, Argon2id, protections CSRF/CSWSH, limitation des tentatives.
 
+> **Maquette sans serveur** : dans [edge/](edge/README.md), Linux tourne dans le navigateur de l'étudiant,
+> avec un mode « TP noté » vérifiable par relecture des touches.
+
 ## Démarrage rapide
 
 ```bash

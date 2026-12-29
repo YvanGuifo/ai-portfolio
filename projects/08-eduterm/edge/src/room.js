@@ -1,0 +1,584 @@
+// Une classe : relaie les écrans en direct et tient le journal des touches.
+//
+// Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
+// qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
+import { DurableObject } from "cloudflare:workers";
+import { isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+
+const MAX_STUDENTS = 80;
+const MAX_MESSAGE = 256 * 1024;
+const LATE_MS = 30_000;
+const AFTER_END_MS = 5000; // temps que le signal de fin arrive chez l'étudiant
+const MAX_WORK = 1_900_000; // une valeur SQLite est limitée à 2 Mo
+const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le TP après la fin
+
+export const hashToken = async (token) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+const VISITS_AND_WORKS = `
+  CREATE TABLE visits (id INTEGER PRIMARY KEY, student INTEGER, came INTEGER, gone INTEGER);
+  CREATE TABLE works (student INTEGER, run INTEGER, kind TEXT, data BLOB, PRIMARY KEY (student, run, kind));`;
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    // Classes créées avant l'ajout de la durée, puis des horaires.
+    if (this.#exists()) {
+      const columns = this.#all("SELECT name FROM pragma_table_info('room')").map((c) => c.name);
+      for (const name of ["began", "ends", "starts", "until"])
+        if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
+      if (!columns.includes("starts"))
+        this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
+    }
+  }
+
+  #all(query, ...params) {
+    return this.sql.exec(query, ...params).toArray();
+  }
+
+  #one(query, ...params) {
+    return this.#all(query, ...params)[0];
+  }
+
+  #exists() {
+    return Boolean(this.#one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'room'"));
+  }
+
+  #room() {
+    return this.#one("SELECT * FROM room");
+  }
+
+  #run(student) {
+    const run = this.#one("SELECT * FROM runs WHERE student = ? ORDER BY run DESC LIMIT 1", student);
+    // Déduit du journal : chaque ligne écrite ou lue compte dans le quota gratuit de Cloudflare.
+    return run && { ...run, next: this.#next("batches", "seq", student, run.run) };
+  }
+
+  /** Numéro suivant dans une table ordonnée par (student, run, numéro) : ne lit qu'une ligne. */
+  #next(table, column, student, run) {
+    return this.#one(
+      `SELECT coalesce(max(${column}), -1) + 1 AS n FROM ${table} WHERE student = ? AND run = ?`,
+      student,
+      run,
+    ).n;
+  }
+
+  // ------------------------------------------------------------- appels du relais
+  async create(token, title, image, starts, until) {
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(`
+        CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
+          began INTEGER, ends INTEGER, starts INTEGER, until INTEGER);
+        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT);
+        CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
+          closing INTEGER, submitted INTEGER, files TEXT, final TEXT,
+          PRIMARY KEY (student, run)) WITHOUT ROWID;
+        CREATE TABLE batches (student INTEGER, run INTEGER, seq INTEGER, ts INTEGER, events TEXT,
+          PRIMARY KEY (student, run, seq)) WITHOUT ROWID;
+        CREATE TABLE commands (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, record TEXT,
+          PRIMARY KEY (student, run, id)) WITHOUT ROWID;
+        CREATE TABLE teacher_keys (id INTEGER PRIMARY KEY, student INTEGER, run INTEGER, data TEXT, used INTEGER);
+        CREATE TABLE alerts (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, kind TEXT, detail TEXT,
+          PRIMARY KEY (student, run, id)) WITHOUT ROWID;
+        ${VISITS_AND_WORKS}
+      `);
+    });
+    this.sql.exec(
+      "INSERT INTO room (token, title, image, graded, created, starts, until) VALUES (?, ?, ?, 0, ?, ?, ?)",
+      await hashToken(token),
+      title,
+      image,
+      Date.now(),
+      starts,
+      until,
+    );
+  }
+
+  owns(token) {
+    return this.#isTeacher(token);
+  }
+
+  async adopt(old, token) {
+    const digest = await hashToken(token);
+    if (await this.#isTeacher(old)) this.sql.exec("UPDATE room SET token = ?", digest);
+  }
+
+  async summary(token) {
+    if (!(await this.#isTeacher(token))) return null;
+    const { title, starts, until, graded } = this.#room();
+    return {
+      title,
+      starts,
+      until,
+      graded: Boolean(graded),
+      students: this.#one("SELECT count(*) AS n FROM students").n,
+      online: this.#all("SELECT id FROM students").filter(({ id }) => this.#online(id)).length,
+      submitted: this.#one(
+        "SELECT count(*) AS n FROM students s WHERE (SELECT submitted FROM runs WHERE student = s.id ORDER BY run DESC LIMIT 1) IS NOT NULL",
+      ).n,
+    };
+  }
+
+  async plan(token, title, starts, until) {
+    if (!(await this.#isTeacher(token))) return false;
+    this.sql.exec("UPDATE room SET title = ?, starts = ?, until = ?", title, starts, until);
+    this.#toTeachers(this.#roster());
+    return true;
+  }
+
+  /** Seule une séance où personne n'est entré peut disparaître : jamais le travail d'un étudiant. */
+  async cancel(token) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    if (this.#one("SELECT 1 FROM students")) return { error: "des étudiants ont déjà rejoint cette séance", status: 409 };
+    for (const ws of this.ctx.getWebSockets()) ws.close(4001, "annulée");
+    await this.ctx.storage.deleteAll();
+    return {};
+  }
+
+  async join(token, name, matricule, image) {
+    if (!this.#exists()) return { error: "classe introuvable", status: 404 };
+    const digest = await hashToken(token);
+    if (this.#one("SELECT count(*) AS n FROM students").n >= MAX_STUDENTS)
+      return { error: "classe complète", status: 409 };
+    if (this.#one("SELECT 1 FROM students WHERE lower(name) = lower(?)", name))
+      return { error: "ce nom est déjà pris : ajoute une initiale ou vois avec l'enseignant", status: 409 };
+    // Une séance programmée utilise l'image en ligne le jour où le premier étudiant arrive.
+    if (!this.#one("SELECT 1 FROM students")) this.sql.exec("UPDATE room SET image = ?", image);
+    const { id } = this.#one("INSERT INTO students (token, name, matricule) VALUES (?, ?, ?) RETURNING id", digest, name, matricule);
+    this.#newRun(id);
+    this.#toTeachers(this.#roster());
+    return { id };
+  }
+
+  async log(token, student) {
+    if (!(await this.#isTeacher(token))) return null;
+    const run = this.#run(student);
+    if (!run) return null;
+    const { name, matricule } = this.#one("SELECT name, matricule FROM students WHERE id = ?", student);
+    const where = [student, run.run];
+    return {
+      name,
+      matricule,
+      image: this.#room().image,
+      run: run.run,
+      start: run.start,
+      graded: Boolean(run.graded),
+      submitted: run.submitted,
+      files: run.files ? JSON.parse(run.files) : null,
+      final: run.final ? JSON.parse(run.final) : null,
+      events: this.#events(...where),
+      commands: this.#all("SELECT ts, record FROM commands WHERE student = ? AND run = ? ORDER BY id", ...where).map(
+        (c) => ({ ts: c.ts, ...JSON.parse(c.record) }),
+      ),
+      alerts: this.#all("SELECT ts, kind, detail FROM alerts WHERE student = ? AND run = ? ORDER BY id", ...where),
+    };
+  }
+
+  async presence(token) {
+    if (!(await this.#isTeacher(token))) return null;
+    const { title } = this.#room();
+    const now = Date.now();
+    const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+      const online = this.#online(s.id);
+      const run = this.#run(s.id);
+      const visits = this.#all("SELECT came, gone FROM visits WHERE student = ? ORDER BY id", s.id);
+      const open = online ? visits.pop() : null;
+      const spent = visits.reduce((n, v) => n + (v.gone ? v.gone - v.came : 0), open ? now - open.came : 0);
+      return {
+        ...s,
+        online,
+        first: visits[0]?.came ?? open?.came ?? this.#one("SELECT start FROM runs WHERE student = ? AND run = 1", s.id).start,
+        last: online ? null : (visits.at(-1)?.gone ?? null),
+        minutes: Math.round(spent / 60_000),
+        submitted: run.graded ? run.submitted : null,
+        alerts: this.#next("alerts", "id", s.id, run.run),
+      };
+    });
+    return { title, students };
+  }
+
+  /** Travail envoyé par l'étudiant : une seule fois pour un TP noté, et seulement après la remise. */
+  async saveWork(token, runNumber, kind, data) {
+    const digest = await hashToken(token);
+    const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
+    if (!student) return { error: "accès refusé", status: 403 };
+    if (data.byteLength > MAX_WORK) return { error: "travail trop volumineux", status: 413 };
+    const run = this.#run(student.id);
+    if (run.run !== runNumber || (run.graded && (!run.submitted || this.#works(student.id, run.run).includes(kind))))
+      return { error: "travail refusé", status: 409 };
+    this.sql.exec("INSERT OR REPLACE INTO works VALUES (?, ?, ?, ?)", student.id, run.run, kind, data);
+    this.#toTeachers({ t: "work", s: student.id, kind });
+    return {};
+  }
+
+  async work(token, student, kind) {
+    if (!(await this.#isTeacher(token))) return { status: 403 };
+    const run = this.#run(student);
+    const found = run && this.#one("SELECT data FROM works WHERE student = ? AND run = ? AND kind = ?", student, run.run, kind);
+    return found ?? { status: 404 };
+  }
+
+  #works(student, run) {
+    return this.#all("SELECT kind FROM works WHERE student = ? AND run = ?", student, run).map((w) => w.kind);
+  }
+
+  #leave(who) {
+    if (who?.visit) this.sql.exec("UPDATE visits SET gone = ? WHERE id = ? AND gone IS NULL", Date.now(), who.visit);
+  }
+
+  async #isTeacher(token) {
+    return Boolean(token) && this.#exists() && this.#room().token === (await hashToken(token));
+  }
+
+  #events(student, run) {
+    return this.#all("SELECT events FROM batches WHERE student = ? AND run = ? ORDER BY seq", student, run).flatMap(
+      (b) => JSON.parse(b.events),
+    );
+  }
+
+  #newRun(student) {
+    const previous = this.#run(student);
+    this.sql.exec(
+      "INSERT INTO runs (student, run, start, graded) VALUES (?, ?, ?, ?)",
+      student,
+      (previous?.run ?? 0) + 1,
+      Date.now(),
+      this.#room().graded,
+    );
+  }
+
+  // ------------------------------------------------------------------ WebSocket
+  async fetch(request) {
+    const role = request.headers.get("X-Role");
+    const token = request.headers.get("X-Token");
+    let who;
+    if (role === "teacher") {
+      if (!(await this.#isTeacher(token))) return new Response("accès refusé", { status: 403 });
+      who = { role };
+    } else {
+      const digest = token ? await hashToken(token) : "";
+      const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
+      if (!student) return new Response("accès refusé", { status: 403 });
+      who = { role, id: student.id };
+      // Un seul terminal par étudiant : la dernière page ouverte remplace la précédente.
+      for (const old of this.ctx.getWebSockets(`s${student.id}`)) {
+        this.#leave(old.deserializeAttachment());
+        old.serializeAttachment({ role: "replaced" });
+        old.close(4001, "remplacée");
+      }
+      who.visit = this.#one("INSERT INTO visits (student, came) VALUES (?, ?) RETURNING id", student.id, Date.now()).id;
+    }
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, role === "teacher" ? ["teacher"] : ["student", `s${who.id}`]);
+    server.serializeAttachment(who);
+    if (role === "teacher") {
+      server.send(JSON.stringify(this.#roster()));
+      for (const s of this.ctx.getWebSockets("student")) this.#send(s, { t: "sync" });
+    } else {
+      this.#hello(server, who.id);
+      this.#toTeachers(this.#roster());
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  #hello(ws, id) {
+    const run = this.#run(id);
+    const { title, ends } = this.#room();
+    const { name } = this.#one("SELECT name FROM students WHERE id = ?", id);
+    this.#send(ws, {
+      t: "hello",
+      title,
+      name,
+      run: run.run,
+      start: run.start,
+      now: Date.now(),
+      graded: Boolean(run.graded),
+      ends: run.graded ? ends : null,
+      closing: Boolean(run.closing),
+      submitted: Boolean(run.submitted),
+      saved: this.#works(id, run.run),
+      next: run.next,
+      events: this.#events(id, run.run),
+      commands: this.#next("commands", "id", id, run.run),
+      control: this.#controlled(id),
+    });
+  }
+
+  #controlled(id) {
+    return this.ctx.getWebSockets("teacher").some((w) => w.deserializeAttachment()?.control === id);
+  }
+
+  #online(id) {
+    return this.ctx
+      .getWebSockets(`s${id}`)
+      .some((w) => w.readyState === WebSocket.OPEN && w.deserializeAttachment()?.role === "student");
+  }
+
+  #roster() {
+    const room = this.#room();
+    const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+      const run = this.#run(s.id);
+      return {
+        ...s,
+        online: this.#online(s.id),
+        run: run.run,
+        graded: Boolean(run.graded),
+        submitted: run.submitted,
+        alerts: this.#all(
+          "SELECT ts, kind, detail FROM alerts WHERE student = ? AND run = ? ORDER BY id DESC LIMIT 50",
+          s.id,
+          run.run,
+        ),
+      };
+    });
+    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, now: Date.now(), students };
+  }
+
+  #send(ws, message) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(typeof message === "string" ? message : JSON.stringify(message));
+  }
+
+  #toTeachers(message) {
+    const text = JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets("teacher")) this.#send(ws, text);
+  }
+
+  #toStudent(id, message) {
+    for (const ws of this.ctx.getWebSockets(`s${id}`)) this.#send(ws, message);
+  }
+
+  #alert(student, run, kind, detail = "") {
+    const ts = Date.now();
+    this.sql.exec(
+      "INSERT INTO alerts (student, run, id, ts, kind, detail) VALUES (?, ?, ?, ?, ?, ?)",
+      student,
+      run,
+      this.#next("alerts", "id", student, run),
+      ts,
+      kind,
+      detail,
+    );
+    this.#toTeachers({ t: "alert", s: student, run, ts, kind, detail });
+  }
+
+  webSocketMessage(ws, message) {
+    const who = ws.deserializeAttachment();
+    const size = typeof message === "string" ? message.length : message.byteLength;
+    if (size > MAX_MESSAGE) return ws.close(1009, "message trop long");
+    if (who?.role === "student" && typeof message !== "string") return this.#screen(who.id, message);
+    if (typeof message !== "string") return;
+    let data;
+    try {
+      data = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (!data || typeof data !== "object") return;
+    if (who?.role === "student") this.#fromStudent(ws, who.id, data);
+    else if (who?.role === "teacher") this.#fromTeacher(ws, who, data);
+  }
+
+  webSocketClose(ws) {
+    const who = ws.deserializeAttachment();
+    ws.serializeAttachment({ role: "closed" });
+    if (who?.role === "teacher" && who.control) this.#control(who.control, false);
+    if (who?.role === "student") {
+      this.#leave(who);
+      const run = this.#run(who.id);
+      if (run.graded && !run.submitted) this.#alert(who.id, run.run, "déconnexion", "page fermée ou réseau coupé");
+      this.#toTeachers(this.#roster());
+    }
+  }
+
+  webSocketError(ws) {
+    this.webSocketClose(ws);
+  }
+
+  /** Écran : relayé aux enseignants, jamais enregistré (la relecture le reconstitue). */
+  #screen(id, bytes) {
+    const teachers = this.ctx.getWebSockets("teacher");
+    if (teachers.length === 0) return;
+    const frame = new Uint8Array(bytes.byteLength + 4);
+    new DataView(frame.buffer).setUint32(0, id);
+    frame.set(new Uint8Array(bytes), 4);
+    for (const ws of teachers) if (ws.readyState === WebSocket.OPEN) ws.send(frame);
+  }
+
+  #open(id, runNumber) {
+    const run = this.#run(id);
+    if (run.run !== runNumber || run.submitted) return null;
+    if (run.closing && Date.now() > run.closing + CLOSING_MS) return null;
+    return run;
+  }
+
+  #fromStudent(ws, id, data) {
+    const run = this.#open(id, data.run);
+    if (!run) return;
+    if (data.t === "keys") this.#keys(ws, id, run, data);
+    else if (data.t === "cmds") this.#commands(id, run, data);
+    else if (data.t === "submit") this.#submit(ws, id, run, data);
+  }
+
+  #keys(ws, id, run, { seq, events }) {
+    if (!Number.isInteger(seq) || !validEvents(events)) return ws.close(1008, "journal invalide");
+    if (seq < run.next) return this.#send(ws, { t: "ack", run: run.run, next: run.next }); // déjà reçu
+    if (seq > run.next) return this.#send(ws, { t: "resend", run: run.run, next: run.next });
+    const now = Date.now();
+    const stored = [];
+    for (const e of events) {
+      if (e[4] !== null) {
+        stored.push(e);
+        continue;
+      }
+      // Frappe de l'enseignant : le texte vient du relais, pas de l'étudiant.
+      const key = this.#one(
+        "UPDATE teacher_keys SET used = 1 WHERE id = ? AND student = ? AND run = ? AND used = 0 RETURNING data",
+        e[5],
+        id,
+        run.run,
+      );
+      if (key) stored.push([...e.slice(0, 4), key.data, "enseignant"]);
+      else this.#alert(id, run.run, "journal falsifié", "frappe attribuée à tort à l'enseignant");
+    }
+    this.sql.exec("INSERT INTO batches VALUES (?, ?, ?, ?, ?)", id, run.run, seq, now, JSON.stringify(stored));
+    this.#send(ws, { t: "ack", run: run.run, next: seq + 1 });
+    if (!run.graded) return;
+    for (const e of stored)
+      if (e.length === 5 && isPaste(e[4])) this.#alert(id, run.run, "collage", e[4].slice(0, 200));
+    const late = now - run.start - events[0][2];
+    if (run.closing && run.start + events.at(-1)[2] > run.closing + AFTER_END_MS)
+      this.#alert(id, run.run, "touches après la fin", "frappes datées d'après la fin du TP");
+    if (Math.abs(late) > LATE_MS)
+      this.#alert(id, run.run, "touches en décalage", `${Math.round(late / 1000)} s d'écart avec l'heure du relais`);
+  }
+
+  // `from` est le rang de la première commande : après une coupure, l'étudiant renvoie la suite
+  // de sa liste, et ce que le relais a déjà est ignoré.
+  #commands(id, run, { from, records }) {
+    if (!Number.isInteger(from) || !validRecords(records)) return;
+    const known = this.#next("commands", "id", id, run.run);
+    if (from > known) return;
+    const ts = Date.now();
+    for (const [i, { n, code, cwd, cmd }] of records.slice(known - from).entries()) {
+      const record = { n, code, cwd, cmd };
+      this.sql.exec(
+        "INSERT INTO commands (student, run, id, ts, record) VALUES (?, ?, ?, ?, ?)",
+        id,
+        run.run,
+        known + i,
+        ts,
+        JSON.stringify(record),
+      );
+      this.#toTeachers({ t: "cmd", s: id, ts, ...record });
+    }
+  }
+
+  #submit(ws, id, run, { files, final, next }) {
+    if (!validFiles(files) || !Number.isInteger(final?.marks) || !Number.isInteger(final?.bytes) || !Number.isInteger(final.wait)) return;
+    if (next !== run.next) return this.#send(ws, { t: "resend", run: run.run, next: run.next });
+    this.sql.exec(
+      "UPDATE runs SET submitted = ?, files = ?, final = ? WHERE student = ? AND run = ?",
+      Date.now(),
+      JSON.stringify(files),
+      JSON.stringify({ marks: final.marks, bytes: final.bytes, wait: final.wait }),
+      id,
+      run.run,
+    );
+    this.#send(ws, { t: "submitted", run: run.run });
+    this.#toTeachers(this.#roster());
+  }
+
+  #fromTeacher(ws, who, data) {
+    const student = Number.isInteger(data.s) ? this.#one("SELECT id FROM students WHERE id = ?", data.s)?.id : null;
+    switch (data.t) {
+      case "watch": // affichage plus fluide pour l'étudiant observé
+        if (who.watch) this.#toStudent(who.watch, { t: "watch", on: false });
+        if (student) this.#toStudent(student, { t: "watch", on: true });
+        ws.serializeAttachment({ ...who, watch: student ?? null });
+        break;
+      case "control":
+        if (!student) return;
+        ws.serializeAttachment({ ...who, control: data.on ? student : null });
+        this.#control(student, Boolean(data.on));
+        break;
+      case "key": {
+        if (!student || who.control !== student || typeof data.data !== "string") return;
+        if (!data.data || data.data.length > 20_000) return;
+        const run = this.#run(student);
+        if (run.submitted) return;
+        const { id } = this.#one(
+          "INSERT INTO teacher_keys (student, run, data, used) VALUES (?, ?, ?, 0) RETURNING id",
+          student,
+          run.run,
+          data.data,
+        );
+        this.#toStudent(student, { t: "tkey", run: run.run, id, data: data.data });
+        break;
+      }
+      case "graded":
+        if (data.on && data.minutes !== null && !validMinutes(data.minutes)) return;
+        this.#setGraded(Boolean(data.on), data.minutes);
+        break;
+      case "extend": {
+        const { graded, ends } = this.#room();
+        if (!graded || !ends || !validMinutes(data.minutes)) return;
+        this.#setEnd(ends + data.minutes * 60_000);
+        this.#toTeachers(this.#roster());
+        break;
+      }
+      case "collect": // pendant un TP noté, rien ne part avant la remise
+        for (const { id } of this.#all("SELECT id FROM students"))
+          if (!this.#run(id).graded) this.#toStudent(id, { t: "collect", run: this.#run(id).run });
+        break;
+      case "reset":
+        if (!student) return;
+        this.#newRun(student);
+        for (const s of this.ctx.getWebSockets(`s${student}`)) this.#hello(s, student);
+        this.#toTeachers(this.#roster());
+        break;
+      default:
+    }
+  }
+
+  #control(student, on) {
+    this.#toStudent(student, { t: "control", on });
+  }
+
+  /** Début : tout le monde repart d'une machine neuve. Fin : chaque navigateur remet son TP. */
+  #setGraded(on, minutes = null) {
+    if (Boolean(this.#room().graded) === on) return;
+    const now = Date.now();
+    this.sql.exec("UPDATE room SET graded = ?, began = ?", Number(on), on ? now : null);
+    this.#setEnd(on && minutes ? now + minutes * 60_000 : null);
+    for (const { id } of this.#all("SELECT id FROM students")) {
+      if (on) {
+        this.#newRun(id);
+        for (const s of this.ctx.getWebSockets(`s${id}`)) this.#hello(s, id);
+      } else {
+        const run = this.#run(id);
+        if (!run.graded || run.submitted) continue;
+        this.sql.exec("UPDATE runs SET closing = ? WHERE student = ? AND run = ?", Date.now(), id, run.run);
+        this.#toStudent(id, { t: "finish" });
+      }
+    }
+    this.#toTeachers(this.#roster());
+  }
+
+  /** Le relais tient l'heure de fin : elle ne dépend ni du navigateur de l'étudiant, ni de celui de l'enseignant. */
+  #setEnd(ends) {
+    this.sql.exec("UPDATE room SET ends = ?", ends);
+    if (ends) this.ctx.storage.setAlarm(ends);
+    else this.ctx.storage.deleteAlarm();
+    for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, { t: "end", ends, now: Date.now() });
+  }
+
+  alarm() {
+    const { graded, ends } = this.#room();
+    if (!graded || !ends) return;
+    if (Date.now() < ends) this.ctx.storage.setAlarm(ends);
+    else this.#setGraded(false);
+  }
+}

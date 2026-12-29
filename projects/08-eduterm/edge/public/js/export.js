@@ -1,0 +1,105 @@
+// Exports de l'enseignant : liste de présence et travaux des étudiants.
+import { Terminal } from "../vendor/xterm/xterm.mjs";
+import { checkFiles, csv, gunzip, parseFiles, safeName, safePath, zip } from "./archive.js";
+import { SIZE } from "./config.js";
+import { el } from "./ui.js";
+
+const stamp = (ts) => (ts ? new Date(ts).toLocaleString("fr-FR").replace(",", "") : "");
+const file = (title) => safeName(title.normalize("NFC")).replace(/\s+/g, "-");
+
+export function save(blob, name) {
+  const url = URL.createObjectURL(blob);
+  el("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function get(path) {
+  const response = await fetch(path);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`lecture refusée (${response.status})`);
+  return response;
+}
+
+export const presence = async (room) => (await get(`/api/rooms/${room}/presence`)).json();
+
+const presenceCsv = ({ students }) =>
+  csv([
+    ["Matricule (déclaré)", "Nom", "Première connexion", "Dernière déconnexion", "Minutes connecté", "TP noté remis à", "Alertes"],
+    ...students.map((s) => [
+      s.matricule, s.name, stamp(s.first), s.online ? "encore en ligne" : s.last ? stamp(s.last) : "inconnue", s.minutes, stamp(s.submitted), s.alerts,
+    ]),
+  ]);
+
+export const savePresence = (list) => save(new Blob([presenceCsv(list)], { type: "text/csv" }), `presence-${file(list.title)}.csv`);
+
+/** Texte lisible de tout ce que le terminal a affiché, sans les écrans de nano, vim ou man. */
+async function transcript(bytes) {
+  const term = new Terminal({ ...SIZE, scrollback: 100_000 });
+  // Effacer l'écran (clear, vi) ferait perdre ce qui précède : on le fait défiler hors de l'écran à la place.
+  const scroll = `\x1b[${SIZE.rows};1H${"\n".repeat(SIZE.rows)}\x1b[H`;
+  const text = new TextDecoder()
+    .decode(bytes)
+    .replaceAll("\x1b[3J", "")
+    .replace(/\x1b\[(1;1)?H\x1b\[[02]?J|\x1b\[2J/g, scroll);
+  await new Promise((resolve) => term.write(text, resolve));
+  const buffer = term.buffer.normal;
+  let result = "";
+  for (let i = 0; i < buffer.length; i += 1) {
+    const line = buffer.getLine(i);
+    result += (i && !line.isWrapped ? "\n" : "") + line.translateToString(!buffer.getLine(i + 1)?.isWrapped);
+  }
+  term.dispose();
+  return `${result.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim()}\n`;
+}
+
+/** Dossier d'un étudiant. `files` et `screen` sont compressés ; null s'ils n'ont pas été reçus. */
+async function folder(log, files, screen, declared = log.files) {
+  const base = `${safeName(`${log.matricule ?? ""} ${log.name}`.trim())} (${log.id})`;
+  const remarks = log.alerts.map((a) => `${stamp(a.ts)} : ${a.kind}${a.detail ? ` : ${a.detail}` : ""}`);
+  const entries = [
+    [`${base}/commandes.txt`, log.commands.map((c, i) => `${stamp(c.ts)}  ${log.commands[i - 1]?.cwd ?? "/home/etudiant"} $ ${c.cmd}${c.code ? `    (échec ${c.code})` : ""}\n`).join("")],
+  ];
+  if (screen) entries.push([`${base}/ecran.txt`, await transcript(await gunzip(screen))]);
+  if (files) {
+    const list = parseFiles(new TextDecoder().decode(await gunzip(files)));
+    for (const [path, data] of list) entries.push([`${base}/fichiers/${safePath(path)}`, data]);
+    if (declared) remarks.push(...(await checkFiles(list, declared)));
+  } else remarks.push(log.graded && !log.submitted ? "TP pas encore remis : fichiers absents." : "Fichiers non reçus : utilise « Vérifier », puis « Exporter cette relecture ».");
+  if (remarks.length) entries.push([`${base}/a-regarder.txt`, `${remarks.join("\n")}\n`]);
+  return entries;
+}
+
+const README = `Export EduTerm
+
+presence.csv        liste de présence (matricules déclarés par les étudiants, non vérifiés)
+Un dossier par étudiant :
+  commandes.txt     commandes tapées, avec l'heure de réception
+  ecran.txt         texte affiché par son terminal
+  fichiers/         contenu de son dossier personnel (fichiers de 1 Mo au plus)
+  a-regarder.txt    alertes et anomalies, s'il y en a
+
+Ces éléments viennent du navigateur de l'étudiant. Pour un TP noté, le résultat fiable est celui
+du bouton « Vérifier », qui rejoue ses touches. « Exporter cette relecture » enregistre ce résultat.
+`;
+
+/** Un ZIP avec un dossier par étudiant. */
+export async function exportWork(room, ids, onProgress = () => {}) {
+  const list = await presence(room);
+  const entries = [["LISEZMOI.txt", README], ["presence.csv", presenceCsv(list)]];
+  for (const [i, id] of ids.entries()) {
+    onProgress(i, ids.length);
+    const [log, files, screen] = await Promise.all([
+      get(`/api/rooms/${room}/log/${id}`).then((r) => r.json()),
+      ...["files", "screen"].map((kind) => get(`/api/rooms/${room}/work/${id}/${kind}`).then((r) => r?.arrayBuffer())),
+    ]);
+    entries.push(...(await folder({ id, ...log }, files, screen)));
+  }
+  save(zip(entries), `travaux-${file(list.title)}.zip`);
+}
+
+/** Résultat recalculé par l'enseignant : c'est la version fiable. */
+export async function exportReplay(log, commands, files, screen) {
+  const start = log.commands.at(0)?.ts;
+  const replayed = { ...log, commands: commands.map((c, i) => ({ ...c, ts: log.commands[i]?.ts ?? start })) };
+  save(zip(await folder(replayed, files, screen, null)), `relecture-${file(log.name)}.zip`);
+}

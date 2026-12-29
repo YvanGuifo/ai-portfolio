@@ -1,0 +1,141 @@
+import { sessionState, validMinutes } from "./journal.js";
+import { $, el, post } from "./ui.js";
+
+const form = $("edit").querySelector("form");
+const error = form.querySelector(".error");
+let rooms = [];
+let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
+let edited = null; // séance modifiée, ou null pour une nouvelle
+
+const format = (ts, options) => new Date(ts).toLocaleString("fr-FR", options);
+const hour = (ts) => format(ts, { hour: "2-digit", minute: "2-digit" });
+const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+/** Valeur d'un champ date et heure, dans le fuseau de l'enseignant. */
+const local = (ts) => new Date(ts - new Date(ts).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+async function load() {
+  try {
+    const response = await fetch("/api/rooms");
+    if (!response.ok) throw new Error();
+    const list = await response.json();
+    rooms = list.rooms;
+    shift = list.now - Date.now();
+    $("problem").textContent = "";
+    show();
+  } catch {
+    $("problem").textContent = "La liste n'a pas pu être chargée. Vérifie ta connexion, puis recharge la page.";
+  }
+}
+
+function show() {
+  const now = Date.now() + shift;
+  $("empty").hidden = rooms.length > 0;
+  for (const state of ["current", "planned", "past"]) {
+    const list = rooms.filter((r) => sessionState(r, now) === state);
+    list.sort((a, b) => (state === "planned" ? a.starts - b.starts : b.starts - a.starts));
+    $(`n-${state}`).textContent = list.length;
+    $(state).hidden = !list.length;
+    $(state).querySelector("ul").replaceChildren(...list.map((r) => row(r, state)));
+  }
+}
+
+function row(room, state) {
+  const button = (textContent, action) => {
+    const node = el("button", { textContent });
+    node.addEventListener("click", () => action(node));
+    return node;
+  };
+  const actions = el(
+    "div",
+    { className: "actions" },
+    el("a", { className: `button ${state === "current" ? "primary" : ""}`, href: `/teacher?c=${room.id}`, textContent: state === "past" ? "Revoir" : "Ouvrir" }),
+  );
+  if (state !== "past")
+    actions.append(
+      button("Copier le lien étudiant", async (node) => {
+        await navigator.clipboard.writeText(`${location.origin}/?c=${room.id}`);
+        node.textContent = "Lien copié";
+      }),
+      button("Modifier", () => edit(room)),
+    );
+  if (state === "planned" && !room.students) actions.append(button("Annuler la séance", () => cancel(room)));
+
+  const facts = [
+    state !== "planned" || room.students ? plural(room.students, "étudiant") : "Personne n'a encore rejoint",
+    state === "current" && `${room.online} en ligne`,
+    room.submitted > 0 && `${plural(room.submitted, "travail").replace("travails", "travaux")} remis`,
+  ].filter(Boolean);
+  return el(
+    "li",
+    { className: "panel session" },
+    el(
+      "time",
+      { dateTime: new Date(room.starts).toISOString() },
+      el("strong", { textContent: format(room.starts, { day: "numeric" }) }),
+      format(room.starts, { month: "short", year: "numeric" }),
+    ),
+    el(
+      "div",
+      {},
+      el("h3", { textContent: room.title }),
+      el("p", {}, `${format(room.starts, { weekday: "long" })}, ${room.until ? `de ${hour(room.starts)} à ${hour(room.until)}` : `à partir de ${hour(room.starts)}`}`),
+      el("p", { className: "dim", textContent: facts.join(", ") }),
+    ),
+    room.graded ? el("span", { className: "badge warn", textContent: "TP noté en cours" }) : "",
+    actions,
+  );
+}
+
+function edit(room) {
+  edited = room;
+  form.reset();
+  error.textContent = "";
+  $("edit-title").textContent = room ? "Modifier la séance" : "Nouvelle séance";
+  form.title.value = room?.title ?? "";
+  form.starts.value = local(room?.starts ?? Date.now());
+  form.minutes.value = room?.until ? Math.round((room.until - room.starts) / 60_000) : 120;
+  $("code-field").hidden = Boolean(room);
+  form.code.required = !room;
+  end();
+  $("edit").showModal();
+}
+
+function end() {
+  const starts = Date.parse(form.starts.value);
+  const minutes = form.minutes.valueAsNumber;
+  $("edit-end").textContent = starts && validMinutes(minutes)
+    ? `Fin prévue : ${format(starts + minutes * 60_000, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`
+    : "Indique un début et une durée entre 1 et 480 minutes.";
+}
+
+async function cancel(room) {
+  if (!confirm(`Annuler « ${room.title} » ? Le lien étudiant ne marchera plus. C'est définitif.`)) return;
+  try {
+    await post(`/api/rooms/${room.id}/cancel`, {});
+    await load();
+  } catch (e) {
+    $("problem").textContent = `Séance non annulée : ${e.message}`;
+  }
+}
+
+form.addEventListener("input", end);
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  error.textContent = "";
+  const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber };
+  try {
+    if (edited) await post(`/api/rooms/${edited.id}/plan`, data);
+    else await post("/api/rooms", { ...data, code: form.code.value });
+    $("edit").close();
+    await load();
+  } catch (e) {
+    error.textContent = e.message;
+  }
+});
+$("new").addEventListener("click", () => edit(null));
+$("edit-close").addEventListener("click", () => $("edit").close());
+
+// Chaque lecture interroge toutes les séances : on recharge au retour sur l'onglet, et l'horloge suffit entre-temps.
+document.addEventListener("visibilitychange", () => document.hidden || load());
+setInterval(show, 60_000);
+load();
