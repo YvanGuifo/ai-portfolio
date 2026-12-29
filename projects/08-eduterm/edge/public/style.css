@@ -196,6 +196,29 @@ dialog::backdrop { background: rgb(5 17 21 / .72); }
 #v-status[data-result="ecart"] { background: var(--warn); color: #3a2300; }
 .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 1.5rem; align-items: start; }
 .replay > * + * { margin-top: 1rem; }
+#player > * + * { margin-top: .75rem; }
+.controls { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
+.controls label { display: flex; gap: .5rem; align-items: center; margin: 0; }
+.controls select { width: auto; margin: 0; }
+#p-time { font-variant-numeric: tabular-nums; }
+#p-play { min-width: 6rem; }
+.timeline { padding: 0 .6rem; }
+#p-track { position: relative; height: 1.75rem; border-radius: 6px; background: var(--night); overflow: hidden; }
+#p-track span { position: absolute; top: 0; bottom: 0; min-width: 4px; background: var(--mark); }
+#p-range { display: block; width: calc(100% + 1.2rem); min-height: 1.75rem; margin: 0 -.6rem; padding: 0; accent-color: var(--coral); }
+#player [data-kind="collage"] { --mark: var(--coral); }
+#player [data-kind="alerte"] { --mark: var(--warn); }
+#player [data-kind="échec"] { --mark: var(--bad); }
+#player [data-kind="enseignant"] { --mark: var(--ok); }
+#player [data-kind="pause"] { --mark: repeating-linear-gradient(135deg, var(--line) 0 5px, var(--raised) 5px 10px); }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; padding: 0; list-style: none; font-size: .95rem; }
+.legend li::before { content: ""; display: inline-block; width: .8rem; height: .8rem; margin-right: .45rem; border-radius: 3px; background: var(--mark); }
+#player h3 { margin: 1.25rem 0 .5rem; font-size: 1.1rem; }
+#p-marks { display: grid; gap: .15rem; max-height: 16rem; overflow: auto; margin: 0; padding: 3px; list-style: none; }
+#p-marks button { display: grid; grid-template-columns: 4rem 6.5rem minmax(0, 1fr); gap: .6rem; width: 100%; min-height: 36px; padding: .3rem .6rem; border: 0; background: none; font-weight: 400; font-size: .95rem; text-align: left; }
+#p-marks button:hover, #p-marks [aria-current] { background: var(--raised); }
+#p-marks time { color: var(--dim); font-variant-numeric: tabular-nums; }
+#p-marks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #m-total { font-size: 2.2rem; }
 #mark h3 { margin: 1.25rem 0 .5rem; font: 600 1.35rem var(--display); }
 #mark fieldset { margin-bottom: 1rem; }
@@ -251,6 +274,8 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   #models .session .actions { grid-column: 1; }
 }
 @media (max-width: 40rem) {
+  #p-marks button { grid-template-columns: 4rem minmax(0, 1fr); }
+  #p-marks span { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
   .facts, .pair { grid-template-columns: minmax(0, 1fr); }
   .pair { gap: 0; }
   .session { grid-template-columns: minmax(0, 1fr); }

@@ -116,9 +116,14 @@ export class Machine {
     this.#flushing = true;
     setTimeout(() => {
       this.#flushing = false;
-      this.onOutput(Uint8Array.from(this.#out));
-      this.#out = [];
+      this.#flush();
     }, 16);
+  }
+
+  #flush() {
+    if (!this.#out.length) return;
+    this.onOutput(Uint8Array.from(this.#out));
+    this.#out = [];
   }
 
   get position() {
@@ -189,9 +194,10 @@ export class Machine {
 
   /**
    * Rejoue un journal. Renvoie le nombre de repères jamais atteints (0 si tout s'est déroulé
-   * comme chez l'étudiant). `until` est le repère final déclaré à la remise.
+   * comme chez l'étudiant). `until` est le repère final déclaré à la remise. `onKey` précède chaque touche, une fois
+   * transmis tout l'affichage des précédentes.
    */
-  async replay(events, { until = null, onProgress = () => {} } = {}) {
+  async replay(events, { until = null, onProgress = () => {}, onKey = () => {} } = {}) {
     let missed = 0;
     const sync = new Resync();
     const waitFor = async (target) => {
@@ -209,11 +215,14 @@ export class Machine {
       const [marks, bytes, , wait, text] = event;
       await waitFor({ marks, bytes, wait });
       await sleep(pauseBefore(event, events[i - 1]));
+      this.#flush();
+      onKey(i);
       this.send(text);
       onProgress((i + 1) / events.length);
     }
     if (until) await waitFor(until);
     await sleep(200);
+    this.#flush();
     return missed;
   }
 
