@@ -28,6 +28,9 @@ button, .button { cursor: pointer; font-weight: 600; transition: background .15s
 button:hover, .button:hover { border-color: var(--coral); }
 button.primary, .button.primary { background: var(--coral); border-color: var(--coral); color: #2b0e05; }
 button.primary:hover, .button.primary:hover { background: #ffa285; }
+#remove form > * + * { margin-top: .9rem; }
+#remove a, .banner a { color: inherit; }
+button.danger { border-color: var(--bad); color: var(--bad); }
 input, textarea, select { background: var(--night); }
 :focus-visible { outline: 3px solid var(--snow); outline-offset: 2px; }
 form label { display: block; margin-bottom: 1rem; font-weight: 600; }

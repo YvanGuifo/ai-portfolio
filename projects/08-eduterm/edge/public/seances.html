@@ -20,8 +20,19 @@
 <label>Nom de la séance<input name="title" required maxlength="80"></label>
 <div class="pair"><label>Début<input name="starts" type="datetime-local" required></label><label>Durée, en minutes<input name="minutes" type="number" min="1" max="480" step="1" inputmode="numeric" required></label></div>
 <p id="edit-end" class="dim" role="status"></p>
+<label>Effacer automatiquement la séance<select name="keep"><option value="">Jamais</option><option value="30">30 jours après la fin</option><option value="90">90 jours après la fin</option><option value="180">180 jours après la fin</option><option value="365">365 jours après la fin</option></select></label>
+<p id="edit-erase" class="dim" role="status"></p>
 <p class="error" role="alert"></p>
 <div class="actions"><button class="primary">Enregistrer</button><button id="edit-close" type="button">Fermer</button></div>
+</form></dialog>
+<dialog id="remove" aria-labelledby="r-title"><form>
+<h2 id="r-title"></h2>
+<p id="r-count"></p><p id="r-online" class="error"></p>
+<p>C'est définitif. Les notes et les travaux s'exportent depuis <a id="r-open">la page de la séance</a>.</p>
+<label class="tick"><input type="checkbox" required>J'ai exporté ce que je veux garder</label>
+<p class="dim">Cloudflare, qui héberge EduTerm, garde encore de quoi restaurer ces données pendant 30 jours.</p>
+<p class="error" role="alert"></p>
+<div class="actions"><button class="danger">Supprimer définitivement</button><button id="remove-close" type="button">Garder la séance</button></div>
 </form></dialog>
 <dialog id="secret" aria-labelledby="secret-title"><form>
 <h2 id="secret-title">Changer de mot de passe</h2>

@@ -3,7 +3,7 @@
 // Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
-import { cleanMessage, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { cleanMessage, eraseTime, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 import { MAX_COURSES } from "../public/js/course.js";
 import { cleanLevels } from "../public/js/grades.js";
 import { hashToken } from "./secrets.js";
@@ -11,6 +11,7 @@ import { hashToken } from "./secrets.js";
 const MAX_STUDENTS = 80;
 const MAX_MESSAGE = 256 * 1024;
 const LATE_MS = 30_000;
+const DAY_MS = 86_400_000;
 const AFTER_END_MS = 5000; // temps que le signal de fin arrive chez l'étudiant
 const MAX_WORK = 1_900_000; // une valeur SQLite est limitée à 2 Mo
 const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le TP après la fin
@@ -35,7 +36,7 @@ export class Room extends DurableObject {
     // Classes créées avant l'ajout de la durée, puis des horaires.
     if (this.#exists()) {
       const columns = this.#all("SELECT name FROM pragma_table_info('room')").map((c) => c.name);
-      for (const name of ["began", "ends", "starts", "until"])
+      for (const name of ["began", "ends", "starts", "until", "keep", "erase", "removed"])
         if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
       if (!columns.includes("starts"))
         this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
@@ -79,11 +80,12 @@ export class Room extends DurableObject {
   }
 
   // ------------------------------------------------------------- appels du relais
-  async create(token, title, image, starts, until) {
+  async create(token, title, image, starts, until, keep) {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
-          began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT);
+          began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT,
+          keep INTEGER, erase INTEGER, removed INTEGER);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT,
@@ -110,6 +112,13 @@ export class Room extends DurableObject {
       starts,
       until,
     );
+    this.#keep(until, keep);
+  }
+
+  /** Garde la séance `days` jours après sa fin prévue, ou sans limite si `days` est null. */
+  #keep(until, days) {
+    this.sql.exec("UPDATE room SET keep = ?, erase = ?", days, eraseTime(until, days, Date.now()));
+    this.#schedule();
   }
 
   owns(token) {
@@ -122,12 +131,17 @@ export class Room extends DurableObject {
   }
 
   async summary(token) {
+    if (!this.#exists()) return { gone: true };
     if (!(await this.#isTeacher(token))) return null;
-    const { title, starts, until, graded } = this.#room();
+    const { title, starts, until, graded, keep, erase } = this.#room();
+    // Rattrapage : Cloudflare abandonne une alarme après 6 échecs, par exemple si le quota du jour est épuisé.
+    if (erase && erase < Date.now() - 3_600_000) this.#schedule();
     return {
       title,
       starts,
       until,
+      keep,
+      erase,
       graded: Boolean(graded),
       students: this.#one("SELECT count(*) AS n FROM students").n,
       online: this.#all("SELECT id FROM students").filter(({ id }) => this.#online(id)).length,
@@ -137,19 +151,53 @@ export class Room extends DurableObject {
     };
   }
 
-  async plan(token, title, starts, until) {
+  async plan(token, title, starts, until, keep) {
     if (!(await this.#isTeacher(token))) return false;
     this.sql.exec("UPDATE room SET title = ?, starts = ?, until = ?", title, starts, until);
+    this.#keep(until, keep);
     this.#toTeachers(this.#roster());
     return true;
   }
 
-  /** Seule une séance où personne n'est entré peut disparaître : jamais le travail d'un étudiant. */
+  /** Annuler ne fait jamais disparaître le travail d'un étudiant arrivé entre-temps : pour cela, il faut supprimer. */
   async cancel(token) {
     if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
     if (this.#one("SELECT 1 FROM students")) return { error: "des étudiants ont déjà rejoint cette séance", status: 409 };
-    for (const ws of this.ctx.getWebSockets()) ws.close(4001, "annulée");
-    await this.ctx.storage.deleteAll();
+    return this.#erase();
+  }
+
+  /** Efface la séance et tout ce que les étudiants y ont laissé. */
+  async remove(token) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    if (this.#room().graded) return { error: "un TP noté est en cours : termine-le d'abord", status: 409 };
+    return this.#erase();
+  }
+
+  /** Efface un étudiant et tout ce qu'il a laissé. Il peut revenir par le lien, comme un nouvel étudiant. */
+  async removeStudent(token, id) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    if (this.#room().graded) return { error: "un TP noté est en cours : termine-le d'abord", status: 409 };
+    if (!this.#one("SELECT 1 FROM students WHERE id = ?", id)) return { error: "étudiant introuvable", status: 404 };
+    for (const ws of this.ctx.getWebSockets(`s${id}`)) {
+      ws.serializeAttachment({ role: "closed" });
+      ws.close(4001, "non inscrit");
+    }
+    this.ctx.storage.transactionSync(() => {
+      for (const table of ["runs", "batches", "commands", "teacher_keys", "alerts", "visits", "works", "messages", "marks"])
+        this.sql.exec(`DELETE FROM ${table} WHERE student = ?`, id);
+      this.sql.exec("DELETE FROM students WHERE id = ?", id);
+      this.sql.exec("UPDATE room SET removed = max(coalesce(removed, 0), ?)", id);
+    });
+    this.#toTeachers(this.#roster());
+    return {};
+  }
+
+  async #erase() {
+    for (const ws of this.ctx.getWebSockets()) {
+      ws.serializeAttachment({ role: "closed" }); // plus aucune table où noter son départ
+      ws.close(4001, "supprimée");
+    }
+    await this.ctx.storage.deleteAll(); // l'alarme comprise
     return {};
   }
 
@@ -162,7 +210,12 @@ export class Room extends DurableObject {
       return { error: "ce nom est déjà pris : ajoute une initiale ou vois avec l'enseignant", status: 409 };
     // Une séance programmée utilise l'image en ligne le jour où le premier étudiant arrive.
     if (!this.#one("SELECT 1 FROM students")) this.sql.exec("UPDATE room SET image = ?", image);
-    const { id } = this.#one("INSERT INTO students (token, name, matricule) VALUES (?, ?, ?) RETURNING id", digest, name, matricule);
+    // Le numéro d'un étudiant effacé ne resservira pas : une page restée ouverte noterait la mauvaise personne.
+    const { id } = this.#one(
+      `INSERT INTO students (id, token, name, matricule)
+       SELECT max(coalesce((SELECT max(id) FROM students), 0), coalesce(removed, 0)) + 1, ?, ?, ? FROM room RETURNING id`,
+      digest, name, matricule,
+    );
     this.#newRun(id);
     this.#toTeachers(this.#roster());
     return { id };
@@ -380,6 +433,14 @@ export class Room extends DurableObject {
   async fetch(request) {
     const role = request.headers.get("X-Role");
     const token = request.headers.get("X-Token");
+    // Un refus ferait revenir sans fin une page restée ouverte : on lui dit d'arrêter.
+    const stop = (reason) => {
+      const { 0: client, 1: server } = new WebSocketPair();
+      server.accept();
+      server.close(4001, reason);
+      return new Response(null, { status: 101, webSocket: client });
+    };
+    if (!this.#exists()) return stop("supprimée");
     let who;
     if (role === "teacher") {
       if (!(await this.#isTeacher(token))) return new Response("accès refusé", { status: 403 });
@@ -387,7 +448,7 @@ export class Room extends DurableObject {
     } else {
       const digest = token ? await hashToken(token) : "";
       const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
-      if (!student) return new Response("accès refusé", { status: 403 });
+      if (!student) return stop("non inscrit");
       who = { role, id: student.id, came: Date.now() };
       // Un seul terminal par étudiant : la dernière page ouverte remplace la précédente.
       for (const old of this.ctx.getWebSockets(`s${student.id}`)) {
@@ -742,15 +803,26 @@ export class Room extends DurableObject {
   /** Le relais tient l'heure de fin : elle ne dépend ni du navigateur de l'étudiant, ni de celui de l'enseignant. */
   #setEnd(ends) {
     this.sql.exec("UPDATE room SET ends = ?", ends);
-    if (ends) this.ctx.storage.setAlarm(ends);
-    else this.ctx.storage.deleteAlarm();
+    this.#schedule();
     for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, { t: "end", ends, now: Date.now() });
   }
 
-  alarm() {
-    const { graded, ends } = this.#room();
-    if (!graded || !ends) return;
-    if (Date.now() < ends) this.ctx.storage.setAlarm(ends);
-    else this.#setGraded(false);
+  /** Une seule alarme par séance : elle sonne à la fin du TP noté ou à l'effacement, au plus tôt des deux. */
+  #schedule() {
+    const { ends, erase } = this.#room();
+    if (ends || erase) this.ctx.storage.setAlarm(Math.min(ends ?? Infinity, erase ?? Infinity));
+    else this.ctx.storage.deleteAlarm();
+  }
+
+  async alarm() {
+    if (!this.#exists()) return;
+    const { graded, ends, erase } = this.#room();
+    if (graded && ends && Date.now() >= ends) this.#setGraded(false);
+    if (erase && Date.now() >= erase) {
+      const busy = this.#room().graded || this.#all("SELECT id FROM students").some(({ id }) => this.#online(id));
+      if (!busy) return void (await this.#erase());
+      this.sql.exec("UPDATE room SET erase = ?", Date.now() + DAY_MS); // jamais pendant que la classe travaille
+    }
+    this.#schedule();
   }
 }

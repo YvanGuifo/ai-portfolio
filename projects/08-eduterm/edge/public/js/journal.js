@@ -219,6 +219,14 @@ export function attention({ online, submitted, last, fails }, now) {
 /** Début d'une séance : une date en millisecondes, au plus deux ans à l'avance. */
 export const validStart = (ts, now = Date.now()) => Number.isInteger(ts) && ts > 0 && ts < now + 2 * 366 * 86_400_000;
 
+const DAY = 86_400_000;
+
+/** Durées de conservation proposées, en jours. Sans durée (null), rien ne s'efface tout seul. */
+export const validKeep = (days) => days === null || [30, 90, 180, 365].includes(days);
+
+/** Date d'effacement : comptée depuis la fin prévue, et jamais moins de 24 h après le réglage. */
+export const eraseTime = (until, days, now) => (days ? Math.max(until + days * DAY, now + DAY) : null);
+
 /** « current », « planned » ou « past ». Sans heure de fin (anciennes classes), une séance dure 2 h. */
 export function sessionState({ starts, until, graded, online }, now) {
   if (graded) return "current";
