@@ -13,6 +13,9 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 
 ## Ce que voit l'enseignant
 
+- **Mes séances** : la liste de ses séances en cours, programmées et passées. Une séance se crée tout de suite
+  ou à l'avance (date, heure, durée) ; elle peut être modifiée, et annulée tant que personne n'est entré.
+  L'horaire sert à classer la liste : il ne démarre pas un TP noté et n'empêche pas d'entrer.
 - L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
 - **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
   ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
@@ -22,6 +25,14 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   sont remis automatiquement : c'est le relais qui tient l'heure, même si l'enseignant a fermé son onglet.
 - **Vérifier** : son navigateur rejoue les touches de l'étudiant dans la même machine Linux, puis
   compare les commandes et les fichiers. Le résultat à noter est celui de cette relecture.
+
+- **Liste de présence** : matricule et nom déclarés, première connexion, dernière déconnexion, durée de
+  connexion, heure de remise. Export CSV pour Excel. Un étudiant jamais venu n'y figure pas.
+- **Exporter les travaux** : un ZIP avec un dossier par étudiant (commandes, texte du terminal, fichiers de
+  1 Mo au plus, alertes). En TP noté, les fichiers partent une seule fois, à la remise, et l'export les compare
+  aux empreintes remises. Hors TP noté, ils sont demandés aux étudiants connectés au moment de l'export.
+  Ces éléments viennent du navigateur de l'étudiant : le résultat fiable est « Exporter cette relecture »,
+  proposé à la fin d'une vérification.
 
 ## Ce que la vérification garantit, et ce qu'elle ne garantit pas
 
@@ -38,7 +49,9 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
 - L'étudiant peut toujours recopier à la main une réponse trouvée ailleurs, ou faire envoyer par un
   programme des touches qui imitent une frappe. Une surveillance en salle reste nécessaire.
 - Deux étudiants ne sont pas identifiés par un compte : ils donnent leur nom. Un nom inventé reste possible.
-- Le lien de l'enseignant est lié au navigateur qui a créé la classe (cookie de 30 jours).
+- L'accès de l'enseignant et sa liste de séances sont liés à son navigateur (cookie de 400 jours, renouvelé à
+  chaque visite de « Mes séances »). Effacer les cookies fait perdre cet accès.
+- Noms, matricules et travaux restent enregistrés chez Cloudflare, sans suppression automatique.
 
 ## Essayer en local
 

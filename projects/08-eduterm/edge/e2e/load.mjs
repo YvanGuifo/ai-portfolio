@@ -29,7 +29,7 @@ teacher.onmessage = ({ data }) => {
 
 const students = await Promise.all(
   Array.from({ length: Number(count) }, async (_, i) => {
-    const { cookie } = await post(`/api/rooms/${id}/join`, { name: `fictif ${i + 1}` });
+    const { cookie } = await post(`/api/rooms/${id}/join`, { name: `fictif ${i + 1}`, matricule: `F${i + 1}` });
     const ws = await open(`/api/rooms/${id}/ws/student`, cookie);
     const s = { ws, seq: 0, acked: 0, from: 0, start: performance.now() };
     ws.onmessage = ({ data }) => {

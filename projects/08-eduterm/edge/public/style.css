@@ -22,11 +22,12 @@ h2 { font-size: 1.6rem; }
 
 header { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; padding: 1rem var(--gutter); }
 .brand { font-size: 1.6rem; color: inherit; text-decoration: none; }
-button, input { font: inherit; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); padding: .5rem 1rem; background: var(--raised); color: var(--snow); }
-button { cursor: pointer; font-weight: 600; transition: background .15s, border-color .15s; }
-button:hover { border-color: var(--coral); }
-button.primary { background: var(--coral); border-color: var(--coral); color: #2b0e05; }
-button.primary:hover { background: #ffa285; }
+button, .button, input { font: inherit; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); padding: .5rem 1rem; background: var(--raised); color: var(--snow); }
+button, .button { cursor: pointer; font-weight: 600; transition: background .15s, border-color .15s; }
+.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+button:hover, .button:hover { border-color: var(--coral); }
+button.primary, .button.primary { background: var(--coral); border-color: var(--coral); color: #2b0e05; }
+button.primary:hover, .button.primary:hover { background: #ffa285; }
 input { background: var(--night); }
 :focus-visible { outline: 3px solid var(--snow); outline-offset: 2px; }
 form label { display: block; margin-bottom: 1rem; font-weight: 600; }
@@ -55,7 +56,8 @@ progress::-moz-progress-bar { background: var(--coral); }
 .home h1 { font-size: clamp(2.3rem, 4.6vw, 3.6rem); text-wrap: balance; text-shadow: 0 2px 24px rgb(11 32 39 / .6); }
 .intro p { margin-top: 1rem; font-size: 1.15rem; text-shadow: 0 1px 14px rgb(11 32 39 / .9); }
 .entry { max-width: 26rem; }
-.entry form button { width: 100%; }
+.entry form button, .entry .button { width: 100%; }
+.entry .button { margin-bottom: 1.25rem; }
 .entry .error { margin-top: .75rem; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 1.25rem; border-radius: 14px; background: var(--night); }
 .tabs button { background: none; border-color: transparent; color: var(--dim); }
@@ -113,6 +115,28 @@ progress::-moz-progress-bar { background: var(--coral); }
 .list li { margin-bottom: .25rem; }
 .list code { overflow-wrap: anywhere; }
 
+#tools { align-items: center; margin-bottom: 1.25rem; }
+.card-head strong .dim { display: block; font-size: .9rem; font-weight: 400; }
+#attendance { width: min(60rem, 96vw); }
+#attendance > * + * { margin-top: 1rem; }
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: .55rem .75rem .55rem 0; text-align: left; border-bottom: 1px solid var(--line); }
+th { color: var(--dim); font-weight: 600; }
+
+/* Mes séances */
+.agenda { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: end; justify-content: space-between; padding: 1rem var(--gutter) 2.5rem; }
+.agenda h1 { font-size: clamp(2.6rem, 5.5vw, 4.4rem); text-shadow: 0 2px 24px rgb(11 32 39 / .7); }
+.sessions { margin-bottom: 2.5rem; }
+.sessions ul { display: grid; gap: .75rem; margin-top: .9rem; padding: 0; list-style: none; }
+.session { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto auto; gap: 1rem 1.5rem; align-items: center; }
+.session time { text-align: center; color: var(--dim); font-size: .95rem; }
+.session time strong { display: block; color: var(--snow); font: 600 2.6rem/1 var(--display); font-variant-numeric: lining-nums; }
+.session h3 { margin: 0 0 .15rem; font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
+.session .actions { grid-column: 4; }
+.sessions#past .session { background: none; border: 1px solid var(--line); box-shadow: none; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
 /* Boîtes de dialogue */
 dialog { width: min(34rem, 94vw); max-height: 94vh; padding: 1.5rem; border: 0; border-radius: 20px; background: var(--panel); color: var(--snow); box-shadow: 0 30px 90px rgb(3 12 15 / .7); }
 dialog::backdrop { background: rgb(5 17 21 / .72); }
@@ -122,6 +146,8 @@ dialog::backdrop { background: rgb(5 17 21 / .72); }
 #v-status[data-result="conforme"] { background: var(--ok); color: #06291b; }
 #v-status[data-result="ecart"] { background: var(--warn); color: #3a2300; }
 #start form { display: grid; gap: 1rem; }
+#edit h2 { margin-bottom: 1.25rem; }
+#edit form > p { margin-bottom: 1rem; }
 fieldset { margin: 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
@@ -134,9 +160,16 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   .home { background: linear-gradient(rgb(11 32 39 / .72), rgb(11 32 39 / .72)), url("/img/massif.svg") 60% 100% / cover; }
   .summit { background: linear-gradient(rgb(11 32 39 / .72), var(--night)), url("/img/massif.svg") 60% 8% / cover; }
   .board, .card.open { grid-template-columns: minmax(0, 1fr); }
+  .session { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .session .badge { justify-self: start; }
+  .session .badge, .session .actions { grid-column: 2; }
 }
 @media (max-width: 40rem) {
-  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts, .pair { grid-template-columns: minmax(0, 1fr); }
+  .pair { gap: 0; }
+  .session { grid-template-columns: minmax(0, 1fr); }
+  .session time { display: flex; gap: .6rem; align-items: baseline; }
+  .session .badge, .session .actions { grid-column: 1; }
   .home main { margin: 0; width: auto; padding-inline: var(--gutter); }
   .big { font-size: 3.2rem; }
 }

@@ -134,6 +134,15 @@ export class Machine {
     return parseFingerprint(await this.admin("eduterm-empreinte"));
   }
 
+  /** Contenu du dossier personnel, compressé : une ligne « chemin contenu » en base64 par fichier de 1 Mo au plus. */
+  async files() {
+    const text = await this.admin(
+      "cd /home/etudiant && find . -type f ! -name .bash_history ! -name .viminfo ! -size +1024k | sort | while IFS= read -r f; do " +
+        'echo "$(printf %s "$f" | base64 -w0) $(base64 -w0 "$f")"; done | gzip | base64 -w0; echo',
+    );
+    return Uint8Array.from(atob(text.trim()), (c) => c.charCodeAt(0));
+  }
+
   /**
    * Rejoue un journal. Renvoie le nombre de repères jamais atteints (0 si tout s'est déroulé
    * comme chez l'étudiant). `until` est le repère final déclaré à la remise.

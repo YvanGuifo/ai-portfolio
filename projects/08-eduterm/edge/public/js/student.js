@@ -1,9 +1,11 @@
+import { gzip } from "./archive.js";
 import { formatLeft, isPaste } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
 import { $, connect, countdown, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
+const SHOWN_MAX = 4 * 1024 * 1024; // texte du terminal gardé pour l'enseignant
 const KEYS_EVERY = 8000; // chaque envoi écrit une ligne, et le quota gratuit est de 100 000 par jour
 const main = document.querySelector("main");
 const term = terminal($("term"), () => {
@@ -57,7 +59,9 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "finish") return submit();
     if (message.t === "end") return clock(session?.done ? null : message.ends, message.now);
     if (!session || message.run !== session.run) return;
-    if (message.t === "tkey") input(message.data, message.id);
+    if (message.t === "collect") {
+      if (session.ready) save(session).catch(() => {}); // l'enseignant verra que rien n'est arrivé
+    } else if (message.t === "tkey") input(message.data, message.id);
     else if (message.t === "ack") session.batches = session.batches.filter((b) => b.seq >= message.next);
     else if (message.t === "resend") sendBatches();
     else if (message.t === "submitted") finished();
@@ -91,6 +95,10 @@ async function hello(message) {
     queued: [],
     ready: false,
     locked: message.submitted,
+    graded: message.graded,
+    saved: message.saved,
+    shown: [],
+    shownSize: 0,
   };
   session = s;
   pending = [];
@@ -108,7 +116,7 @@ async function hello(message) {
     });
     if (session !== s) return;
     s.machine = new Machine({
-      onOutput: (bytes) => session === s && output(bytes),
+      onOutput: (bytes) => session === s && output(bytes, s),
       onCommand: () => s.ready && sendCommands(s),
     });
     await s.machine.start(message.start);
@@ -133,8 +141,11 @@ async function hello(message) {
   if (message.closing) submit();
 }
 
-function output(bytes) {
+function output(bytes, s) {
   term.write(bytes);
+  s.shown.push(bytes);
+  s.shownSize += bytes.length;
+  while (s.shownSize > SHOWN_MAX) s.shownSize -= s.shown.shift().length;
   const joined = new Uint8Array(screen.length + bytes.length);
   joined.set(screen);
   joined.set(bytes, screen.length);
@@ -216,7 +227,36 @@ function finished() {
   session.locked = true;
   $("submit").hidden = true;
   sendScreen(true);
-  notice("TP remis. Ton travail est enregistré, tu peux fermer cette page.");
+  deliver(session);
+}
+
+/** Envoie les fichiers et le texte du terminal. Pour un TP noté, le relais n'accepte que le premier envoi. */
+async function save(s) {
+  const work = { files: () => s.machine.files(), screen: () => gzip(new Blob(s.shown)) };
+  for (const [kind, read] of Object.entries(work)) {
+    if (s.graded && s.saved.includes(kind)) continue;
+    const response = await fetch(`/api/rooms/${room}/work/${s.run}/${kind}`, {
+      method: "POST",
+      headers: { "X-Requested-With": "eduterm" },
+      body: await read(),
+    });
+    if (!response.ok && response.status !== 409 && response.status !== 413) throw new Error(`erreur ${response.status}`);
+    s.saved.push(kind);
+  }
+}
+
+/** La remise est déjà acquise (touches et empreintes) : ici on ajoute seulement une copie des fichiers. */
+async function deliver(s) {
+  for (let i = 0; i < 5 && session === s; i += 1) {
+    notice("TP remis. Envoi de tes fichiers, garde cette page ouverte…");
+    try {
+      await save(s);
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+    }
+  }
+  if (session === s) notice("TP remis. Ton travail est enregistré, tu peux fermer cette page.");
 }
 
 term.onData((text) => input(text));

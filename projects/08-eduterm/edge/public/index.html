@@ -8,8 +8,8 @@
 <p>Chaque étudiant a son propre terminal. L'enseignant voit tous les écrans en direct.</p></div>
 <div class="panel entry">
 <div class="tabs" role="group" aria-label="Je suis"><button id="as-student" type="button" aria-pressed="true">Étudiant</button><button id="as-teacher" type="button" aria-pressed="false">Enseignant</button></div>
-<form id="join"><label>Code de la classe<input name="room" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>Prénom et nom<input name="name" required maxlength="60" autocomplete="name"></label><button class="primary">Rejoindre la classe</button><p class="error" role="alert"></p></form>
-<form id="create" hidden><label>Nom de la classe<input name="title" required maxlength="80"></label><label>Code enseignant<input name="code" type="password" required autocomplete="off"></label><button class="primary">Créer la classe</button><p class="error" role="alert"></p></form>
+<form id="join"><label>Code de la classe<input name="room" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>Prénom et nom<input name="name" required maxlength="60" autocomplete="name"></label><label>Matricule<input name="matricule" required maxlength="30" autocomplete="off" spellcheck="false"></label><button class="primary">Rejoindre la classe</button><p class="error" role="alert"></p></form>
+<form id="create" hidden><a class="button" href="/seances">Voir mes séances</a><label>Nom de la nouvelle séance<input name="title" required maxlength="80"></label><label>Code enseignant<input name="code" type="password" required autocomplete="current-password"></label><button class="primary">Créer et ouvrir</button><p class="error" role="alert"></p></form>
 </div>
 </main>
 <ul class="facts"><li><strong>Rien à installer</strong>Linux démarre dans l'onglet de l'étudiant.</li><li><strong>Écrans en direct</strong>L'enseignant peut prendre la main pour aider.</li><li><strong>TP noté chronométré</strong>Remise automatique, puis relecture touche par touche.</li></ul>

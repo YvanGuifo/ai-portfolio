@@ -195,3 +195,13 @@ export function formatLeft(ms) {
   const [h, m, s] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
   return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
+
+/** Début d'une séance : une date en millisecondes, au plus deux ans à l'avance. */
+export const validStart = (ts, now = Date.now()) => Number.isInteger(ts) && ts > 0 && ts < now + 2 * 366 * 86_400_000;
+
+/** « current », « planned » ou « past ». Sans heure de fin (anciennes classes), une séance dure 2 h. */
+export function sessionState({ starts, until, graded, online }, now) {
+  if (graded) return "current";
+  if (now < starts) return "planned";
+  return online || now < (until ?? starts + 7_200_000) ? "current" : "past";
+}

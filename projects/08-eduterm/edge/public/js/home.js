@@ -24,9 +24,9 @@ function handle(form, action) {
   });
 }
 
-handle($("join"), async ({ room, name }) => {
+handle($("join"), async ({ room, name, matricule }) => {
   const id = room.trim().toLowerCase();
-  await post(`/api/rooms/${encodeURIComponent(id)}/join`, { name });
+  await post(`/api/rooms/${encodeURIComponent(id)}/join`, { name, matricule });
   return `/student?c=${encodeURIComponent(id)}`;
 });
 handle($("create"), async ({ title, code }) => `/teacher?c=${(await post("/api/rooms", { title, code })).room}`);

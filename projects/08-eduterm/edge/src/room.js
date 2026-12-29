@@ -9,20 +9,30 @@ const MAX_STUDENTS = 80;
 const MAX_MESSAGE = 256 * 1024;
 const LATE_MS = 30_000;
 const AFTER_END_MS = 5000; // temps que le signal de fin arrive chez l'étudiant
+const MAX_WORK = 1_900_000; // une valeur SQLite est limitée à 2 Mo
 const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le TP après la fin
 
-const hashToken = async (token) =>
+export const hashToken = async (token) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))]
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+
+const VISITS_AND_WORKS = `
+  CREATE TABLE visits (id INTEGER PRIMARY KEY, student INTEGER, came INTEGER, gone INTEGER);
+  CREATE TABLE works (student INTEGER, run INTEGER, kind TEXT, data BLOB, PRIMARY KEY (student, run, kind));`;
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    // Classes créées avant l'ajout de la durée.
-    if (this.#exists() && !this.#one("SELECT 1 FROM pragma_table_info('room') WHERE name = 'ends'"))
-      this.sql.exec("ALTER TABLE room ADD COLUMN began INTEGER; ALTER TABLE room ADD COLUMN ends INTEGER;");
+    // Classes créées avant l'ajout de la durée, puis des horaires.
+    if (this.#exists()) {
+      const columns = this.#all("SELECT name FROM pragma_table_info('room')").map((c) => c.name);
+      for (const name of ["began", "ends", "starts", "until"])
+        if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
+      if (!columns.includes("starts"))
+        this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
+    }
   }
 
   #all(query, ...params) {
@@ -57,12 +67,12 @@ export class Room extends DurableObject {
   }
 
   // ------------------------------------------------------------- appels du relais
-  async create(token, title, image) {
+  async create(token, title, image, starts, until) {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
-          began INTEGER, ends INTEGER);
-        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT);
+          began INTEGER, ends INTEGER, starts INTEGER, until INTEGER);
+        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT,
           PRIMARY KEY (student, run)) WITHOUT ROWID;
@@ -73,19 +83,71 @@ export class Room extends DurableObject {
         CREATE TABLE teacher_keys (id INTEGER PRIMARY KEY, student INTEGER, run INTEGER, data TEXT, used INTEGER);
         CREATE TABLE alerts (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, kind TEXT, detail TEXT,
           PRIMARY KEY (student, run, id)) WITHOUT ROWID;
+        ${VISITS_AND_WORKS}
       `);
     });
-    this.sql.exec("INSERT INTO room (token, title, image, graded, created) VALUES (?, ?, ?, 0, ?)", await hashToken(token), title, image, Date.now());
+    this.sql.exec(
+      "INSERT INTO room (token, title, image, graded, created, starts, until) VALUES (?, ?, ?, 0, ?, ?, ?)",
+      await hashToken(token),
+      title,
+      image,
+      Date.now(),
+      starts,
+      until,
+    );
   }
 
-  async join(token, name) {
+  owns(token) {
+    return this.#isTeacher(token);
+  }
+
+  async adopt(old, token) {
+    const digest = await hashToken(token);
+    if (await this.#isTeacher(old)) this.sql.exec("UPDATE room SET token = ?", digest);
+  }
+
+  async summary(token) {
+    if (!(await this.#isTeacher(token))) return null;
+    const { title, starts, until, graded } = this.#room();
+    return {
+      title,
+      starts,
+      until,
+      graded: Boolean(graded),
+      students: this.#one("SELECT count(*) AS n FROM students").n,
+      online: this.#all("SELECT id FROM students").filter(({ id }) => this.#online(id)).length,
+      submitted: this.#one(
+        "SELECT count(*) AS n FROM students s WHERE (SELECT submitted FROM runs WHERE student = s.id ORDER BY run DESC LIMIT 1) IS NOT NULL",
+      ).n,
+    };
+  }
+
+  async plan(token, title, starts, until) {
+    if (!(await this.#isTeacher(token))) return false;
+    this.sql.exec("UPDATE room SET title = ?, starts = ?, until = ?", title, starts, until);
+    this.#toTeachers(this.#roster());
+    return true;
+  }
+
+  /** Seule une séance où personne n'est entré peut disparaître : jamais le travail d'un étudiant. */
+  async cancel(token) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    if (this.#one("SELECT 1 FROM students")) return { error: "des étudiants ont déjà rejoint cette séance", status: 409 };
+    for (const ws of this.ctx.getWebSockets()) ws.close(4001, "annulée");
+    await this.ctx.storage.deleteAll();
+    return {};
+  }
+
+  async join(token, name, matricule, image) {
     if (!this.#exists()) return { error: "classe introuvable", status: 404 };
     const digest = await hashToken(token);
     if (this.#one("SELECT count(*) AS n FROM students").n >= MAX_STUDENTS)
       return { error: "classe complète", status: 409 };
     if (this.#one("SELECT 1 FROM students WHERE lower(name) = lower(?)", name))
       return { error: "ce nom est déjà pris : ajoute une initiale ou vois avec l'enseignant", status: 409 };
-    const { id } = this.#one("INSERT INTO students (token, name) VALUES (?, ?) RETURNING id", digest, name);
+    // Une séance programmée utilise l'image en ligne le jour où le premier étudiant arrive.
+    if (!this.#one("SELECT 1 FROM students")) this.sql.exec("UPDATE room SET image = ?", image);
+    const { id } = this.#one("INSERT INTO students (token, name, matricule) VALUES (?, ?, ?) RETURNING id", digest, name, matricule);
     this.#newRun(id);
     this.#toTeachers(this.#roster());
     return { id };
@@ -95,10 +157,11 @@ export class Room extends DurableObject {
     if (!(await this.#isTeacher(token))) return null;
     const run = this.#run(student);
     if (!run) return null;
-    const { name } = this.#one("SELECT name FROM students WHERE id = ?", student);
+    const { name, matricule } = this.#one("SELECT name, matricule FROM students WHERE id = ?", student);
     const where = [student, run.run];
     return {
       name,
+      matricule,
       image: this.#room().image,
       run: run.run,
       start: run.start,
@@ -112,6 +175,58 @@ export class Room extends DurableObject {
       ),
       alerts: this.#all("SELECT ts, kind, detail FROM alerts WHERE student = ? AND run = ? ORDER BY id", ...where),
     };
+  }
+
+  async presence(token) {
+    if (!(await this.#isTeacher(token))) return null;
+    const { title } = this.#room();
+    const now = Date.now();
+    const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+      const online = this.#online(s.id);
+      const run = this.#run(s.id);
+      const visits = this.#all("SELECT came, gone FROM visits WHERE student = ? ORDER BY id", s.id);
+      const open = online ? visits.pop() : null;
+      const spent = visits.reduce((n, v) => n + (v.gone ? v.gone - v.came : 0), open ? now - open.came : 0);
+      return {
+        ...s,
+        online,
+        first: visits[0]?.came ?? open?.came ?? this.#one("SELECT start FROM runs WHERE student = ? AND run = 1", s.id).start,
+        last: online ? null : (visits.at(-1)?.gone ?? null),
+        minutes: Math.round(spent / 60_000),
+        submitted: run.graded ? run.submitted : null,
+        alerts: this.#next("alerts", "id", s.id, run.run),
+      };
+    });
+    return { title, students };
+  }
+
+  /** Travail envoyé par l'étudiant : une seule fois pour un TP noté, et seulement après la remise. */
+  async saveWork(token, runNumber, kind, data) {
+    const digest = await hashToken(token);
+    const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
+    if (!student) return { error: "accès refusé", status: 403 };
+    if (data.byteLength > MAX_WORK) return { error: "travail trop volumineux", status: 413 };
+    const run = this.#run(student.id);
+    if (run.run !== runNumber || (run.graded && (!run.submitted || this.#works(student.id, run.run).includes(kind))))
+      return { error: "travail refusé", status: 409 };
+    this.sql.exec("INSERT OR REPLACE INTO works VALUES (?, ?, ?, ?)", student.id, run.run, kind, data);
+    this.#toTeachers({ t: "work", s: student.id, kind });
+    return {};
+  }
+
+  async work(token, student, kind) {
+    if (!(await this.#isTeacher(token))) return { status: 403 };
+    const run = this.#run(student);
+    const found = run && this.#one("SELECT data FROM works WHERE student = ? AND run = ? AND kind = ?", student, run.run, kind);
+    return found ?? { status: 404 };
+  }
+
+  #works(student, run) {
+    return this.#all("SELECT kind FROM works WHERE student = ? AND run = ?", student, run).map((w) => w.kind);
+  }
+
+  #leave(who) {
+    if (who?.visit) this.sql.exec("UPDATE visits SET gone = ? WHERE id = ? AND gone IS NULL", Date.now(), who.visit);
   }
 
   async #isTeacher(token) {
@@ -150,9 +265,11 @@ export class Room extends DurableObject {
       who = { role, id: student.id };
       // Un seul terminal par étudiant : la dernière page ouverte remplace la précédente.
       for (const old of this.ctx.getWebSockets(`s${student.id}`)) {
+        this.#leave(old.deserializeAttachment());
         old.serializeAttachment({ role: "replaced" });
         old.close(4001, "remplacée");
       }
+      who.visit = this.#one("INSERT INTO visits (student, came) VALUES (?, ?) RETURNING id", student.id, Date.now()).id;
     }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, role === "teacher" ? ["teacher"] : ["student", `s${who.id}`]);
@@ -182,6 +299,7 @@ export class Room extends DurableObject {
       ends: run.graded ? ends : null,
       closing: Boolean(run.closing),
       submitted: Boolean(run.submitted),
+      saved: this.#works(id, run.run),
       next: run.next,
       events: this.#events(id, run.run),
       commands: this.#next("commands", "id", id, run.run),
@@ -201,7 +319,7 @@ export class Room extends DurableObject {
 
   #roster() {
     const room = this.#room();
-    const students = this.#all("SELECT id, name FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+    const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
       const run = this.#run(s.id);
       return {
         ...s,
@@ -268,6 +386,7 @@ export class Room extends DurableObject {
     ws.serializeAttachment({ role: "closed" });
     if (who?.role === "teacher" && who.control) this.#control(who.control, false);
     if (who?.role === "student") {
+      this.#leave(who);
       const run = this.#run(who.id);
       if (run.graded && !run.submitted) this.#alert(who.id, run.run, "déconnexion", "page fermée ou réseau coupé");
       this.#toTeachers(this.#roster());
@@ -410,6 +529,10 @@ export class Room extends DurableObject {
         this.#toTeachers(this.#roster());
         break;
       }
+      case "collect": // pendant un TP noté, rien ne part avant la remise
+        for (const { id } of this.#all("SELECT id FROM students"))
+          if (!this.#run(id).graded) this.#toStudent(id, { t: "collect", run: this.#run(id).run });
+        break;
       case "reset":
         if (!student) return;
         this.#newRun(student);

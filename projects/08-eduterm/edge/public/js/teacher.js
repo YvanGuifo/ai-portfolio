@@ -1,3 +1,5 @@
+import { gzip } from "./archive.js";
+import { exportReplay, exportWork, presence, savePresence } from "./export.js";
 import { compareCommands, compareFiles, formatLeft, validMinutes } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
 import { $, connect, countdown, el, showState, terminal } from "./ui.js";
@@ -24,6 +26,7 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
     if (message.t === "roster") roster(message);
     else if (message.t === "cmd") command(message);
     else if (message.t === "alert") alertFrom(message);
+    else if (message.t === "work" && message.kind === "screen") expected.delete(message.s); // dernier des deux envois
   },
   onBinary(frame) {
     const card = cards.get(new DataView(frame.buffer).getUint32(0));
@@ -94,6 +97,7 @@ function roster(message) {
   $("title").textContent = message.title;
   exam(message);
   $("empty").hidden = message.students.length > 0;
+  $("tools").hidden = !message.students.length;
   for (const student of message.students) {
     const card = cards.get(student.id) ?? createCard(student);
     if (card.run !== student.run) {
@@ -102,6 +106,8 @@ function roster(message) {
       card.commands.replaceChildren();
       card.last.textContent = "";
     }
+    card.online = student.online;
+    card.graded = student.graded;
     card.state.textContent = student.submitted
       ? `rendu à ${time(student.submitted)}`
       : student.online ? "en ligne" : "déconnecté";
@@ -115,7 +121,7 @@ function roster(message) {
   $("n-done").textContent = message.students.filter((s) => s.submitted).length;
 }
 
-function createCard({ id, name }) {
+function createCard({ id, name, matricule }) {
   const card = {
     id,
     name,
@@ -130,12 +136,13 @@ function createCard({ id, name }) {
     control: el("button", { textContent: "Prendre la main", hidden: true }),
     verify: el("button", { textContent: "Vérifier" }),
     reset: el("button", { textContent: "Réinitialiser", hidden: true }),
+    save: el("button", { textContent: "Exporter", hidden: true }),
   };
   card.node = el(
     "section",
     { className: "panel card" },
-    el("div", { className: "card-head" }, el("strong", { textContent: name }), card.state, card.badge),
-    el("div", { className: "actions" }, card.open, card.control, card.verify, card.reset),
+    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.state, card.badge),
+    el("div", { className: "actions" }, card.open, card.control, card.verify, card.save, card.reset),
     el("div", { className: "window" }, card.screen),
     el(
       "div",
@@ -152,6 +159,7 @@ function createCard({ id, name }) {
   card.open.addEventListener("click", () => toggle(card));
   card.control.addEventListener("click", () => setControl(card, !card.controlled));
   card.verify.addEventListener("click", () => verify(card));
+  card.save.addEventListener("click", () => exportAll([card]));
   card.reset.addEventListener("click", () => {
     if (confirm(`Redonner une machine neuve à ${name} ? Ses fichiers actuels seront perdus.`))
       link.send({ t: "reset", s: id });
@@ -166,13 +174,13 @@ function toggle(card) {
     setControl(previous, false);
     previous.node.classList.remove("open");
     previous.open.textContent = "Agrandir";
-    previous.control.hidden = previous.reset.hidden = true;
+    previous.control.hidden = previous.reset.hidden = previous.save.hidden = true;
   }
   opened = previous === card ? null : card;
   if (opened) {
     card.node.classList.add("open");
     card.open.textContent = "Réduire";
-    card.control.hidden = card.reset.hidden = false;
+    card.control.hidden = card.reset.hidden = card.save.hidden = false;
     history(card);
     card.node.scrollIntoView({ block: "start" });
   }
@@ -221,6 +229,48 @@ function showCount(card) {
   $("n-alerts").textContent = [...cards.values()].reduce((n, c) => n + (c.count ?? 0), 0);
 }
 
+// -------------------------------------------------------------- présence et exports
+$("presence").addEventListener("click", async () => {
+  try {
+    const list = await presence(room);
+    $("a-rows").replaceChildren(
+      ...list.students.map((s) =>
+        el("tr", {}, ...[
+          s.matricule ?? "", s.name, hour(s.first), s.online ? "en ligne" : s.last ? hour(s.last) : "inconnu", `${s.minutes} min`, s.submitted ? `remis à ${hour(s.submitted)}` : "",
+        ].map((textContent) => el("td", { textContent }))),
+      ),
+    );
+    $("a-save").onclick = () => savePresence(list);
+    $("attendance").showModal();
+  } catch (error) {
+    $("export-state").textContent = `Liste indisponible : ${error.message}`;
+  }
+});
+$("a-close").addEventListener("click", () => $("attendance").close());
+
+const expected = new Set(); // étudiants dont on attend les fichiers
+async function exportAll(list) {
+  const state = (text) => ($("export-state").textContent = text);
+  $("export").disabled = true;
+  try {
+    // Hors TP noté, les fichiers sont demandés maintenant. En TP noté, ils arrivent à la remise.
+    expected.clear();
+    for (const card of list) if (card.online && !card.graded) expected.add(card.id);
+    if (expected.size && link.send({ t: "collect" })) {
+      state("Récupération des fichiers des étudiants…");
+      const limit = performance.now() + 30_000;
+      while (expected.size && performance.now() < limit) await new Promise((r) => setTimeout(r, 200));
+    }
+    await exportWork(room, list.map((c) => c.id), (i, n) => state(`Préparation : ${i + 1} sur ${n}`));
+    state("Export téléchargé.");
+  } catch (error) {
+    state(`Export impossible : ${error.message}`);
+  } finally {
+    $("export").disabled = false;
+  }
+}
+$("export").addEventListener("click", () => exportAll([...cards.values()]));
+
 // ------------------------------------------------------------------ vérification
 let current = null;
 
@@ -231,6 +281,7 @@ async function verify(card) {
   const status = (text) => current === check && ($("v-status").textContent = text);
   const line = (text) => $("v-list").append(el("li", { textContent: text }));
   $("v-title").textContent = `Vérification : ${card.name}`;
+  $("v-save").hidden = true;
   $("v-list").replaceChildren();
   $("v-term").replaceChildren();
   $("verify").showModal();
@@ -243,7 +294,13 @@ async function verify(card) {
     if (image.id !== log.image) throw new Error("l'image Linux a changé depuis ce TP : relecture impossible");
     if (current !== check) return;
     const term = terminal($("v-term"), () => ({ width: $("v-term").clientWidth - 20, max: 15 }));
-    check.machine = new Machine({ onOutput: (bytes) => term.write(bytes) });
+    const shown = [];
+    check.machine = new Machine({
+      onOutput(bytes) {
+        term.write(bytes);
+        shown.push(bytes);
+      },
+    });
     await check.machine.start(log.start);
     const missed = await check.machine.replay(
       log.events,
@@ -265,6 +322,12 @@ async function verify(card) {
         : "Conforme : la relecture redonne les mêmes fichiers et les mêmes commandes. Le terminal ci-dessous contient ce résultat, tu peux l'explorer.",
     );
     $("v-status").dataset.result = differences ? "ecart" : "conforme";
+    // Copie prise maintenant : l'enseignant peut ensuite modifier la machine en l'explorant.
+    const work = [await check.machine.files(), await gzip(new Blob(shown))];
+    if (current !== check) return;
+    const commands = [...check.machine.commands];
+    $("v-save").onclick = () => exportReplay({ id: card.id, ...log }, commands, ...work);
+    $("v-save").hidden = false;
     term.onData((data) => check.machine.send(data));
   } catch (error) {
     status(`Vérification impossible : ${error.message}`);

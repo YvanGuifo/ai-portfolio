@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  Tracker, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, Resync, pauseBefore,
+  Tracker, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, Resync, pauseBefore, sessionState,
 } from "../public/js/journal.js";
 
 const b64 = (s) => Buffer.from(s).toString("base64");
@@ -113,4 +113,22 @@ test("la durée d'un TP noté est un nombre entier de minutes, de 1 à 480", () 
 
 test("le temps restant s'affiche en heures, minutes et secondes", () => {
   assert.deepEqual([5_345_000, 299_001, 59_000, 0, -4000].map(formatLeft), ["1:29:05", "5:00", "0:59", "0:00", "0:00"]);
+});
+
+test("une séance est programmée, en cours ou passée selon son horaire", () => {
+  const s = { starts: 1000, until: 2000, graded: false, online: 0 };
+  assert.equal(sessionState(s, 999), "planned");
+  assert.equal(sessionState({ ...s, online: 1 }, 999), "planned", "un étudiant en avance ne démarre pas la séance");
+  assert.equal(sessionState(s, 1000), "current");
+  assert.equal(sessionState(s, 2000), "past");
+  assert.equal(sessionState({ ...s, online: 1 }, 2000), "current", "la séance déborde");
+  assert.equal(sessionState({ ...s, graded: true }, 9000), "current");
+  assert.equal(sessionState({ ...s, until: null }, 7_200_999), "current");
+  assert.equal(sessionState({ ...s, until: null }, 7_201_000), "past");
+});
+
+test("le début d'une séance est une date plausible", () => {
+  const now = 1_800_000_000_000;
+  assert.ok(validStart(now + 86_400_000, now));
+  for (const bad of [NaN, null, "2026", 1.5, -1, now + 3 * 366 * 86_400_000]) assert.ok(!validStart(bad, now));
 });
