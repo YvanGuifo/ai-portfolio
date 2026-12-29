@@ -11,6 +11,7 @@ export { Teacher } from "./teacher.js";
 const json = (body, status = 200, cookies = []) =>
   Response.json(body, { status, headers: [["Cache-Control", "no-store"], ...cookies.map((c) => ["Set-Cookie", c])] });
 
+const ROOM = /^[a-z0-9]{10}$/;
 const DAY = 86_400;
 const cookie = (name, value, age = 30 * DAY) =>
   `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
@@ -49,15 +50,24 @@ export default {
         return json({ now: Date.now(), login, rooms: await (await space(env, token)).list(token) }, 200, [accountCookie(session, login)]);
       }
       if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
-      const { title, starts = Date.now(), minutes = 120, keep = null } = await body(request);
+      const { title, starts = Date.now(), minutes = 120, keep = null, from = null, model = false } = await body(request);
       if (!validStart(starts) || !validMinutes(minutes) || !validKeep(keep)) return json({ error: "date ou durée invalide" }, 400);
+      if (from !== null && !(ROOM.test(from) && (await stub(env, from).owns(token)))) return json({ error: "séance d'origine introuvable" }, 404);
       const id = randomText(10);
-      await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000, keep);
+      await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000, keep, model === true);
+      if (from !== null)
+        try {
+          await stub(env, id).copy(from, token);
+        } catch (error) {
+          await stub(env, id).remove(token); // jamais de séance à moitié copiée
+          console.error("copie impossible", error);
+          return json({ error: "la copie a échoué, réessaie" }, 500);
+        }
       await (await space(env, token)).add(id);
       return json({ room: id }, 201);
     }
 
-    if (!/^[a-z0-9]{10}$/.test(room)) return json({ error: "classe introuvable" }, 404);
+    if (!ROOM.test(room)) return json({ error: "classe introuvable" }, 404);
     const target = stub(env, room);
     // Les étudiants n'ont pas de cookie de compte : aucune lecture de plus pour eux.
     const teacherToken = (await owner(request, env)) || readCookie(request, `t_${room}`) || readCookie(request, "teacher");
@@ -71,6 +81,27 @@ export default {
 
     if (request.method === "POST" && (action === "cancel" || action === "remove") && student === undefined) {
       const result = await target[action](teacherToken);
+      if (result.error) return json({ error: result.error }, result.status);
+      await (await space(env, teacherToken)).remove(room);
+      return json({});
+    }
+
+    if (request.method === "POST" && action === "share") {
+      const { login: mine } = readSession(request);
+      if (!(await owner(request, env))) return json({ error: "connecte-toi d'abord" }, 401);
+      const { login, remove } = await body(request);
+      const name = cleanLogin(login);
+      const colleague = name && (await account(env, name).token());
+      if (!colleague) return json({ error: "aucun compte à ce nom : ton collègue doit d'abord créer le sien" }, 404);
+      const result = remove === true ? await target.unshare(teacherToken, name) : await target.share(teacherToken, name, colleague, mine);
+      if (result.error) return json({ error: result.error }, result.status);
+      const list = await space(env, colleague);
+      await (remove === true ? list.remove(room) : list.add(room));
+      return json({ login: name });
+    }
+
+    if (request.method === "POST" && action === "leave") {
+      const result = await target.leave(teacherToken);
       if (result.error) return json({ error: result.error }, result.status);
       await (await space(env, teacherToken)).remove(room);
       return json({});

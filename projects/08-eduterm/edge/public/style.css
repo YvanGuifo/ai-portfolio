@@ -163,6 +163,16 @@ th { color: var(--dim); font-weight: 600; }
 .session h3 { margin: 0 0 .15rem; font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
 .session .actions { grid-column: 4; }
 .sessions#past .session { background: none; border: 1px solid var(--line); box-shadow: none; }
+.session .actions { justify-content: flex-end; max-width: 34rem; }
+#models .session { grid-template-columns: minmax(0, 1fr) auto; }
+#models .session .actions { grid-column: 2; max-width: none; }
+#model-note { margin-bottom: 1.25rem; }
+#model-note p, #models > p { margin-top: .4rem; }
+.model .board .panel, .model .invite, .model .figures { display: none; }
+#s-list { display: grid; gap: .5rem; margin: 1rem 0; padding: 0; list-style: none; }
+#s-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
+#share .error:not(:empty), #s-state:not(:empty) { margin-top: .75rem; }
+#share .actions { margin-top: 1rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 
 .modes { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-top: .5rem; }
@@ -233,6 +243,9 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   .session { grid-template-columns: 6.5rem minmax(0, 1fr); }
   .session .badge { justify-self: start; }
   .session .badge, .session .actions { grid-column: 2; }
+  .session .actions { justify-content: flex-start; max-width: none; }
+  #models .session { grid-template-columns: minmax(0, 1fr); }
+  #models .session .actions { grid-column: 1; }
 }
 @media (max-width: 40rem) {
   .facts, .pair { grid-template-columns: minmax(0, 1fr); }

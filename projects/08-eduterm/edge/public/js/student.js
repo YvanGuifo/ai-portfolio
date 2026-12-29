@@ -1,5 +1,5 @@
 import { gzip } from "./archive.js";
-import { formatLeft, isPaste } from "./journal.js";
+import { AWAY_MS, formatLeft, isPaste } from "./journal.js";
 import { Machine, loadImage } from "./machine.js";
 import { setupReader } from "./reader.js";
 import { $, connect, countdown, el, showState, terminal } from "./ui.js";
@@ -19,7 +19,7 @@ const term = terminal($("term"), () => {
   };
 });
 
-const showCourses = setupReader(room, () => term.focus());
+const showCourses = setupReader(room, () => term.focus(), (course, tab) => link.send({ t: "course", run: session?.run, id: course.id, tab }));
 
 let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
 let pending = [];
@@ -77,6 +77,19 @@ function announce({ id, ts, text }) {
   $("messages").append(node);
 }
 
+// Sortie de la page. Un clic dans le cours affiché à côté n'en est pas une : hasFocus() reste vrai.
+let away = null; // "onglet", "fenêtre", ou null si l'étudiant est sur la page
+let leftAt = null;
+function follow() {
+  const on = document.hidden ? "onglet" : document.hasFocus() ? null : "fenêtre";
+  if (on) leftAt ??= performance.now();
+  else leftAt = null;
+  if (on && (away || performance.now() - leftAt < AWAY_MS)) return;
+  if (on === away) return;
+  away = on;
+  if (session) link.send({ t: "away", run: session.run, on });
+}
+
 const elapsed = (s) => Math.max(0, Math.round(performance.now() - s.origin));
 
 const link = connect(`/api/rooms/${room}/ws/student`, {
@@ -131,6 +144,7 @@ async function hello(message) {
   hand(message.hand);
   message.messages.forEach(announce);
   showCourses(message.courses);
+  if (away) link.send({ t: "away", run: message.run, on: away }); // nouvelle connexion ou nouvelle machine
   clock(message.submitted || message.closing ? null : message.ends, message.now);
   if (session?.run === message.run) {
     session.batches = session.batches.filter((b) => b.seq >= message.next);
@@ -193,7 +207,7 @@ async function hello(message) {
   $("boot").classList.add("done");
   sendCommands(s);
   if (s.locked) return finished();
-  notice(message.graded ? "TP noté : la machine est neuve et tes touches sont enregistrées." : "");
+  notice(message.graded ? "TP noté : la machine est neuve, tes touches et tes sorties de cette page sont enregistrées." : "");
   for (const [text, teacher] of s.queued.splice(0)) input(text, teacher);
   term.focus();
   if (s.closing) submit();
@@ -323,7 +337,11 @@ $("submit").addEventListener("click", () => {
 });
 setInterval(flushKeys, KEYS_EVERY);
 addEventListener("pagehide", flushKeys);
-document.addEventListener("visibilitychange", () => document.hidden && flushKeys());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushKeys();
+  follow();
+});
+setInterval(follow, 500); // un événement « blur » manquerait la sortie depuis le cadre du cours
 setInterval(() => {
   if (performance.now() - lastScreen >= (watched ? 100 : 1000)) sendScreen();
 }, 100);

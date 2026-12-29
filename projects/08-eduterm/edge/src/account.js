@@ -64,6 +64,11 @@ export class Account extends DurableObject {
     return account.token;
   }
 
+  /** Pour partager une séance avec ce compte. Comme ailleurs, le jeton reste dans le relais. */
+  token() {
+    return this.#account()?.token ?? null;
+  }
+
   async logout(session) {
     if (this.#account()) this.#sql.exec("DELETE FROM sessions WHERE hash = ?", await hashToken(session));
   }

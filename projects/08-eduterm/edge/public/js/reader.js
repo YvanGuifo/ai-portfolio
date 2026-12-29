@@ -2,7 +2,7 @@
 import { $, el } from "./ui.js";
 
 /** Renvoie la fonction qui reçoit la liste des documents envoyée par le relais. */
-export function setupReader(room, onClose) {
+export function setupReader(room, onClose, onRead) {
   const panel = $("course");
   const select = $("course-list");
   let courses = [];
@@ -13,6 +13,7 @@ export function setupReader(room, onClose) {
     shown = course;
     if (!course) return void $("course-view").replaceChildren();
     select.value = course.id;
+    onRead(course, false);
     const src = course.url ?? `/api/rooms/${room}/course/${course.id}`;
     $("course-tab").href = src;
     if (!course.embed) {
@@ -40,6 +41,7 @@ export function setupReader(room, onClose) {
     if (panel.hidden) onClose();
     else select.focus();
   });
+  for (const click of ["click", "auxclick"]) $("course-tab").addEventListener(click, (event) => event.button < 2 && onRead(shown, true));
   select.addEventListener("change", () => show(courses.find((c) => c.id === Number(select.value))));
   new ResizeObserver(() => dispatchEvent(new Event("resize"))).observe(panel);
 
