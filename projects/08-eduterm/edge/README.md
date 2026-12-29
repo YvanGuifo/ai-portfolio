@@ -89,7 +89,14 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   reprise pour la séance suivante. Il y a une seule note par étudiant et par séance : un second TP noté dans la même
   séance la remplacerait. Les étudiants ne voient ni leur note, ni le commentaire.
 - **Liste de présence** : matricule et nom déclarés, première connexion, dernière déconnexion, durée de
-  connexion, heure de remise. Export CSV pour Excel. Un étudiant jamais venu n'y figure pas.
+  connexion, heure de remise. Export CSV pour Excel. Avec une liste de la classe, les absents y figurent aussi.
+- **Liste de la classe** : un fichier CSV, ou des colonnes copiées d'Excel, avec le matricule et le nom (300 étudiants au
+  plus, dont 80 dans une même séance). Seuls les inscrits entrent, avec leur matricule et au moins un mot de leur nom ;
+  accents, ordre, espaces et zéros du début ne comptent pas. Le nom affiché est alors celui de la liste. Un même matricule
+  peut entrer trois fois, pour ne pas exclure un étudiant dont l'ordinateur tombe en panne : la carte affiche « (2) » après
+  le nom, à l'enseignant de vérifier. Un étudiant entré avant l'ajout de la liste reste, avec la mention « hors liste ». Les autres
+  colonnes du fichier ne quittent pas l'ordinateur de l'enseignant. « Séance suivante » reprend la liste, « Réutiliser » et
+  les modèles non. La liste écarte les inconnus ; elle ne prouve pas l'identité.
 - **Exporter les travaux** : un ZIP avec un dossier par étudiant (commandes, texte du terminal, fichiers de
   1 Mo au plus, alertes). En TP noté, les fichiers partent une seule fois, à la remise, et l'export les compare
   aux empreintes remises. Hors TP noté, ils sont demandés aux étudiants connectés au moment de l'export.
@@ -156,6 +163,7 @@ node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
+node e2e/liste.mjs               # liste de la classe : import CSV, entrées refusées, absents, séance suivante
 node e2e/temps.mjs               # temps majoré : une fin par étudiant, remise automatique, prolongation
 node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
 node e2e/document.mjs            # document donné comme sujet : Markdown, page web, PDF (Chromium complet requis)

@@ -5,11 +5,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { AWAY_MS, MAX_HOME, cleanMessage, duration, eraseTime, failures, isPaste, personalEnd, validEvents, validExtra, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 import { HTML, MAX_COURSES } from "../public/js/course.js";
+import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels } from "../public/js/grades.js";
 import { draw, randomInt } from "../public/js/subject.js";
 import { hashToken, randomText } from "./secrets.js";
 
 const MAX_STUDENTS = 80;
+const MAX_SAME = 3; // entrées avec le même matricule : un ordinateur en panne ne doit pas exclure un étudiant
 const MAX_TRAIL = 300; // lignes d'alertes et de navigation par étudiant et par machine
 const MAX_MESSAGE = 256 * 1024;
 const LATE_MS = 30_000;
@@ -64,6 +66,7 @@ export class Room extends DurableObject {
         this.sql.exec("ALTER TABLE courses ADD COLUMN subject INTEGER DEFAULT 0; ALTER TABLE courses ADD COLUMN type TEXT");
       if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'teachers'")) this.sql.exec(TEACHERS);
       if (!columns.includes("subject")) this.sql.exec(`ALTER TABLE room ADD COLUMN subject TEXT; ${SUBJECTS}`);
+      if (!columns.includes("list")) this.sql.exec("ALTER TABLE room ADD COLUMN list TEXT");
       if (!columns.includes("previous")) {
         this.sql.exec("ALTER TABLE room ADD COLUMN previous TEXT; ALTER TABLE students ADD COLUMN code TEXT");
         for (const { id } of this.#all("SELECT id FROM students")) this.sql.exec("UPDATE students SET code = ? WHERE id = ?", randomText(10), id);
@@ -114,7 +117,7 @@ export class Room extends DurableObject {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
           began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT,
-          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT);
+          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT, extra INTEGER DEFAULT 0);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT,
@@ -149,12 +152,12 @@ export class Room extends DurableObject {
 
   /**
    * Reprend les cours, la grille et la réserve d'exercices d'une autre séance, jamais ce qui vient des étudiants. Avec `follow`, c'est la
-   * séance suivante : chacun pourra y retrouver ses fichiers avec son code.
+   * séance suivante : même liste de classe, et chacun pourra y retrouver ses fichiers avec son code.
    */
   async copy(from, token, follow) {
-    const { grid, subject, courses, previous } = await this.#other(from).content(token);
+    const { grid, subject, courses, previous, list: known } = await this.#other(from).content(token);
     const list = follow ? JSON.stringify([from, ...previous].slice(0, MAX_PREVIOUS)) : null;
-    this.sql.exec("UPDATE room SET grid = ?, subject = ?, previous = ?", grid, subject, list);
+    this.sql.exec("UPDATE room SET grid = ?, subject = ?, previous = ?, list = ?", grid, subject, list, follow ? known : null);
     const source = this.#other(from);
     for (const c of courses)
       this.sql.exec(
@@ -175,8 +178,8 @@ export class Room extends DurableObject {
 
   async content(token) {
     if (!(await this.#isTeacher(token))) throw new Error("accès refusé");
-    const { grid, subject } = this.#room();
-    return { grid, subject, courses: this.#all("SELECT * FROM courses"), previous: this.previous() };
+    const { grid, subject, list } = this.#room();
+    return { grid, subject, list, courses: this.#all("SELECT * FROM courses"), previous: this.previous() };
   }
 
   #other(id) {
@@ -196,8 +199,8 @@ export class Room extends DurableObject {
 
   /** Appelé par la séance suivante. Un TP noté n'est jamais repris : on remonte au dernier travail libre. */
   left(code, matricule) {
-    const student = this.#exists() && this.#one("SELECT id, extra FROM students WHERE code = ? AND lower(matricule) = lower(?)", code, matricule);
-    if (!student) return null;
+    const student = this.#exists() && this.#one("SELECT id, extra, matricule FROM students WHERE code = ?", code);
+    if (!student || matriculeKey(student.matricule ?? "") !== matriculeKey(matricule)) return null;
     const work = this.#one(
       `SELECT data FROM works w JOIN runs r ON r.student = w.student AND r.run = w.run
        WHERE w.student = ? AND w.kind IN ('home', 'start') AND NOT coalesce(r.graded, 0) ORDER BY w.run DESC, w.kind LIMIT 1`,
@@ -353,6 +356,19 @@ export class Room extends DurableObject {
   }
 
   async join(token, name, matricule, image, code, fresh) {
+    const list = this.#exists() && this.#list();
+    let twin = 0;
+    if (list) {
+      const found = findListed(list, name, matricule);
+      // Même réponse dans tous les cas : ne pas dire à un inconnu quels matricules existent.
+      if (!found) return { error: "ce nom et ce matricule ne sont pas ensemble sur la liste de la classe : vérifie les deux, ou vois avec l'enseignant", status: 403 };
+      [matricule, name] = found;
+      const key = matriculeKey(matricule);
+      twin = this.#all("SELECT matricule FROM students").filter((s) => matriculeKey(s.matricule ?? "") === key).length;
+      if (twin >= MAX_SAME) return { error: "ce matricule est déjà entré plusieurs fois : vois avec l'enseignant", status: 409 };
+      const official = name;
+      for (let n = 2; this.#one("SELECT 1 FROM students WHERE lower(name) = lower(?)", name); n += 1) name = `${official} (${n})`;
+    }
     let kept = null;
     if (!fresh && this.previous().length) {
       if (!code) return { error: "entre ton code de reprise, ou choisis de commencer de zéro", status: 400 };
@@ -415,6 +431,8 @@ export class Room extends DurableObject {
     if (!(await this.#isTeacher(token))) return null;
     const { title } = this.#room();
     const now = Date.now();
+    const list = this.#list();
+    const { absent, isListed } = compareClass(list ?? [], this.#all("SELECT matricule FROM students"));
     const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
       const online = this.#online(s.id);
       const run = this.#run(s.id);
@@ -429,9 +447,28 @@ export class Room extends DurableObject {
         minutes: Math.round(spent / 60_000),
         submitted: run.graded ? run.submitted : null,
         alerts: this.#countAlerts(s.id, run.run),
+        listed: !list || isListed(s),
       };
     });
-    return { title, students };
+    return { title, students, absent: list && absent };
+  }
+
+  /** Liste officielle de la classe, ou null si tout le monde peut entrer. */
+  #list() {
+    return JSON.parse(this.#room().list ?? "null");
+  }
+
+  async classList(token) {
+    return (await this.#isTeacher(token)) ? { list: this.#list() ?? [] } : null;
+  }
+
+  /** Ceux qui sont déjà entrés restent, même hors liste : c'est l'enseignant qui décide de les supprimer. */
+  async saveClassList(token, list) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    if (this.#room().model) return { error: "un modèle n'a pas d'étudiants : ajoute la liste à la séance", status: 409 };
+    this.sql.exec("UPDATE room SET list = ?", list.length ? JSON.stringify(list) : null);
+    this.#toTeachers(this.#roster());
+    return {};
   }
 
   // ------------------------------------------------------------- documents de cours
@@ -825,12 +862,15 @@ export class Room extends DurableObject {
 
   #roster() {
     const room = this.#room();
+    const list = this.#list();
+    const { absent, isListed } = compareClass(list ?? [], this.#all("SELECT matricule FROM students"));
     const students = this.#all("SELECT id, name, matricule, hand, code, extra FROM students ORDER BY name COLLATE NOCASE").map((s) => {
       const came = this.#came(s.id);
       const run = this.#run(s.id);
       return {
         ...s,
         ...this.#progress(s.id, run, came),
+        listed: !list || isListed(s),
         online: Boolean(came),
         away: this.#present(s.id)?.away?.since ?? null,
         run: run.run,
@@ -846,7 +886,7 @@ export class Room extends DurableObject {
         ),
       };
     });
-    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, now: Date.now(), students };
+    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, now: Date.now(), absent: list && absent.length, students };
   }
 
   #send(ws, message) {

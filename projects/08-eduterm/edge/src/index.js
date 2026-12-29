@@ -1,5 +1,6 @@
 // Point d'entrée du relais : comptes de séance (cookies) et aiguillage vers la classe concernée.
 import { cleanLogin, validProof } from "../public/js/account.js";
+import { MAX_LIST, checkClass } from "../public/js/classlist.js";
 import { HTML, MAX_FILE, PAGE_POLICY, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { cleanCode, validKeep, validMinutes, validStart } from "../public/js/journal.js";
@@ -192,6 +193,19 @@ export default {
       const { reserve, error } = checkReserve((await body(request, MAX_RESERVE)).reserve);
       if (error) return json({ error }, 400);
       return (await target.saveSubject(teacherToken, reserve)) ? json({}) : json({ error: "accès refusé" }, 403);
+    }
+
+    if (action === "class" && !student) {
+      if (request.method === "GET") {
+        const result = await target.classList(teacherToken);
+        return result ? json(result) : json({ error: "accès refusé" }, 403);
+      }
+      if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
+      if (!(await target.owns(teacherToken))) return json({ error: "accès refusé" }, 403);
+      const { list, error } = checkClass((await body(request, MAX_LIST)).list);
+      if (error) return json({ error }, 400);
+      const result = await target.saveClassList(teacherToken, list);
+      return result.error ? json({ error: result.error }, result.status) : json({});
     }
 
     if (action === "grades" && !student) {
