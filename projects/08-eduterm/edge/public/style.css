@@ -129,7 +129,7 @@ progress::-moz-progress-bar { background: var(--coral); }
 .card .last { min-height: 1.5em; font: .875rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card:not(.open) .details, .card:not(.open) .resume { display: none; }
 .card.open { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); align-items: start; }
-.card.open > .card-head, .card.open > .actions, .card.open > .resume, .card.open > .last { grid-column: 1 / -1; }
+.card.open > .card-head, .card.open > .actions, .card.open > .dim { grid-column: 1 / -1; }
 .details { display: grid; gap: 1.25rem; }
 .details h2 { font: 600 1rem "Hanken Grotesk", system-ui, sans-serif; margin-bottom: .4rem; }
 .list { max-height: 15rem; overflow: auto; padding-left: 1.3rem; font-size: .95rem; }
@@ -248,6 +248,23 @@ form .tick input, .tick input { width: 1.2rem; min-height: 1.2rem; margin: 0; ac
 .criterion details { grid-column: 1 / -1; }
 .criterion details label { margin-top: .6rem; }
 .criterion summary { width: fit-content; padding: .5rem 0; cursor: pointer; }
+
+/* Sujet individualisé */
+#subject { width: min(60rem, 94vw); }
+#subject form > * + * { margin-top: 1rem; }
+#subject summary, .subject summary, #v-subject summary { width: fit-content; padding: .5rem 0; cursor: pointer; }
+fieldset.exercise { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 14px; }
+fieldset.exercise .head { display: grid; grid-template-columns: minmax(0, 1fr) 14rem; gap: .5rem .75rem; }
+fieldset.exercise .variant { margin: 1rem 0; padding-top: 1rem; border-top: 1px solid var(--line); }
+fieldset.exercise textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+section.exercise h3 { margin: 0 0 .5rem; }
+section.exercise + section.exercise { margin-top: 1.5rem; }
+.exercise .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.exercise .answer { margin-top: .5rem; padding-left: .75rem; border-left: 3px solid var(--line); }
+#s-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+#s-preview:empty { display: none; }
+#course-view .subject { height: 100%; padding: 1.25rem; overflow: auto; }
+#course-view .subject p { padding: 0; }
 #start form { display: grid; gap: 1rem; }
 #edit h2 { margin-bottom: 1.25rem; }
 #edit form > p { margin-bottom: 1rem; }
@@ -286,6 +303,7 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   #c-list li { grid-template-columns: minmax(0, 1fr) auto; }
   #c-list li > div { grid-column: 1 / -1; }
   .criterion { grid-template-columns: minmax(0, 1fr) 6rem; }
+  fieldset.exercise .head { grid-template-columns: minmax(0, 1fr); }
   .criterion > label:first-child, .criterion > button { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -10,8 +10,8 @@
 <section class="panel exam" aria-label="TP noté"><p id="exam-title">Aucun TP noté en cours</p><strong id="left" class="big" role="timer" hidden></strong><progress id="spent" max="1" hidden aria-label="Temps écoulé"></progress><p id="exam-end" class="dim">Choisis une durée, puis lance l'épreuve pour toute la classe.</p>
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div></div>
-<main><div id="model-note" hidden><h2>Prépare ton modèle.</h2><p>Ajoute les cours, puis règle la grille dans « Notes ». Chaque séance créée à partir de ce modèle en reçoit une copie : changer le modèle ensuite ne touche pas les séances déjà créées.</p></div><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" class="panel" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
-<div id="tools" class="actions"><button id="say-all" class="primary" hidden>Écrire à la classe</button><button id="course-manage">Cours</button><button id="presence" hidden>Liste de présence</button><button id="grades" hidden>Notes</button><button id="export" hidden>Exporter les travaux</button><span id="export-state" class="dim" role="status"></span><span id="notes-state" class="error" role="alert"></span></div><div id="grid"></div></main>
+<main><div id="model-note" hidden><h2>Prépare ton modèle.</h2><p>Ajoute les cours et le sujet, puis règle la grille dans « Notes ». Chaque séance créée à partir de ce modèle en reçoit une copie : changer le modèle ensuite ne touche pas les séances déjà créées.</p></div><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" class="panel" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
+<div id="tools" class="actions"><button id="say-all" class="primary" hidden>Écrire à la classe</button><button id="course-manage">Cours</button><button id="subject-manage">Sujet</button><button id="presence" hidden>Liste de présence</button><button id="grades" hidden>Notes</button><button id="export" hidden>Exporter les travaux</button><span id="export-state" class="dim" role="status"></span><span id="notes-state" class="error" role="alert"></span></div><div id="grid"></div></main>
 <dialog id="start" aria-labelledby="start-title"><form method="dialog">
 <h2 id="start-title">Démarrer un TP noté</h2>
 <fieldset><legend>Durée</legend><div class="choices" id="choices"></div>
@@ -36,9 +36,21 @@
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
 <p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p></dialog>
+<dialog id="subject" aria-labelledby="s-title"><form novalidate><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
+<p>Chaque étudiant reçoit une variante de chaque exercice, avec ses propres valeurs. Les variantes sont réparties également dans la classe.</p>
+<details><summary>Écrire des valeurs qui changent</summary><p>Dans un énoncé ou une réponse, <code>{port:8000-8999}</code> tire un nombre et <code>{fruit:pomme|poire|cerise}</code> un mot. Ensuite, <code>{port}</code> répète la même valeur dans la même variante. Les accolades du shell, comme <code>${HOME}</code> ou <code>{1..5}</code>, restent telles quelles.</p></details>
+<div id="s-rows"></div>
+<button id="s-add" type="button">Ajouter un exercice</button>
+<ul id="s-check" class="list" aria-label="Contrôle du sujet"></ul>
+<p id="s-state" role="status"></p><p id="s-error" class="error" role="alert"></p>
+<div class="actions"><button id="s-save" class="primary">Enregistrer le sujet</button><button id="s-try" type="button">Voir trois exemples de tirage</button></div>
+<div id="s-preview"></div>
+<p class="dim">Donne aux variantes d'un même exercice une difficulté proche. Dans l'étude de Chen, West et Zilles (2018), changer seulement les valeurs ne suffisait pas contre les fuites entre étudiants ; les auteurs conseillent 4 variantes par exercice, et jugent que 3 suffisent sans doute.</p>
+<p class="dim">Corriger un texte garde la variante et les valeurs déjà reçues. Retirer une variante en donne une autre aux étudiants concernés. Un sujet de TP noté ne change plus une fois reçu.</p>
+</form></dialog>
 <dialog id="remove" aria-labelledby="r-title"><form>
 <h2 id="r-title"></h2>
-<p>Son nom, son matricule, sa présence, ses touches, ses commandes, ses fichiers remis, les messages que tu lui as écrits, sa note et ton commentaire seront effacés de cette séance.</p>
+<p>Son nom, son matricule, son sujet, sa présence, ses touches, ses commandes, ses fichiers remis, les messages que tu lui as écrits, sa note et ton commentaire seront effacés de cette séance.</p>
 <p>C'est définitif. Si cette personne est connectée, son terminal s'arrêtera aussitôt. Elle pourra revenir avec le lien de la classe, comme un nouvel étudiant.</p>
 <label class="tick"><input type="checkbox" required>J'ai exporté ce que je veux garder</label>
 <p class="dim">Cloudflare, qui héberge EduTerm, garde encore de quoi restaurer ces données pendant 30 jours.</p>
@@ -48,7 +60,7 @@
 <dialog id="attendance" aria-labelledby="a-title"><div class="card-head"><h2 id="a-title">Liste de présence</h2><span class="grow"></span><button id="a-save" class="primary">Exporter en CSV</button><button id="a-close">Fermer</button></div>
 <div class="table"><table><thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Arrivée</th><th scope="col">Départ</th><th scope="col">Connecté</th><th scope="col">TP noté</th></tr></thead><tbody id="a-rows"></tbody></table></div>
 <p class="dim">Le nom et le matricule sont déclarés par l'étudiant, ils ne sont pas vérifiés. Un étudiant qui n'est jamais venu n'apparaît pas.</p></dialog>
-<dialog id="verify" aria-labelledby="v-title"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-run">Vérifier ce travail</button><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><div class="review"><div class="replay"><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div>
+<dialog id="verify" aria-labelledby="v-title"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-run">Vérifier ce travail</button><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><details id="v-subject" hidden><summary>Sujet reçu et réponses attendues</summary><div></div></details><div class="review"><div class="replay"><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div>
 <section id="player" aria-label="Lecteur du TP" hidden>
 <div class="controls"><button id="p-play" type="button" class="primary">Lire</button><label>Vitesse<select id="p-speed"><option value="1">× 1</option><option value="2">× 2</option><option value="5" selected>× 5</option><option value="10">× 10</option><option value="30">× 30</option></select></label><span id="p-time"></span></div>
 <div class="timeline"><div id="p-track" aria-hidden="true"></div><input id="p-range" type="range" min="0" step="1" aria-label="Position dans le TP"></div>

@@ -29,7 +29,7 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   sur un autre ordinateur, avec son matricule et son code de reprise (affiché sous son terminal ; l'enseignant le voit en
   agrandissant l'écran de l'étudiant). Un absent reprend son travail d'avant. Un TP noté part toujours d'une machine vide,
   et son contenu n'est jamais repris.
-- **Réutiliser** une séance pour un autre groupe : cours, grille et durée sont copiés, jamais les étudiants ni leurs
+- **Réutiliser** une séance pour un autre groupe : cours, sujet, grille et durée sont copiés, jamais les étudiants ni leurs
   travaux. « Garder comme modèle » en fait un modèle sans date, qui reste après la suppression ou l'effacement de la
   séance d'origine. Chaque copie est indépendante : changer le modèle ne change pas les séances déjà créées.
 - **Partager** une séance ou un modèle avec 10 collègues au plus, désignés par leur identifiant EduTerm. Un collègue suit
@@ -45,6 +45,14 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Cours** : jusqu'à 10 documents par séance, PDF (20 Mo chacun, 60 Mo en tout) ou page web en https. L'étudiant les
   lit à côté de son terminal, dans un panneau dont il règle la taille. Un site qui refuse d'être intégré s'ouvre dans un
   onglet. Pendant un TP noté, le relais ne donne que les documents que l'enseignant a autorisés.
+- **Sujet** : une réserve de 10 exercices au plus, avec 1 à 10 variantes chacun. Chaque étudiant reçoit une variante par
+  exercice et ses propres valeurs, dans un panneau à côté de son terminal. Les variantes sont réparties également, et une
+  valeur n'est redonnée dans la même variante que si toutes ont servi. Dans un énoncé ou une réponse, `{port:8000-8999}` tire un nombre,
+  `{fruit:pomme|poire}` un mot, et `{port}` répète la valeur. Un exercice est montré en séance libre ou pendant un TP
+  noté, jamais les deux. Un sujet de TP noté ne change plus une fois reçu ; en séance libre, une correction arrive
+  aussitôt, avec la même variante et les mêmes valeurs. L'enseignant voit l'énoncé reçu et la réponse attendue
+  dans l'écran agrandi, dans la fiche de notation et dans l'export ; l'étudiant ne reçoit jamais les réponses.
+  « Séance suivante » garde à chacun son exercice et ses valeurs ; « Réutiliser » copie la réserve et tire de nouveau.
 - **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
   ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
   déconnexion, ou de touches envoyées en décalage ou après la fin.
@@ -113,6 +121,15 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
   ses fichiers.
 - Les étudiants d'une séance terminée avant cette version n'ont pas de fichiers enregistrés à reprendre.
 
+- Sujet individualisé : EduTerm distribue les exercices, il ne corrige rien tout seul. Un étudiant qui s'inscrit sous un autre
+  nom reçoit un autre sujet, mais apparaît comme un étudiant de plus. Copier une ligne du sujet dans le terminal
+  compte comme un collage.
+- Ce que dit l'étude dont l'idée vient ([Chen, West et Zilles, 2018](https://doi.org/10.1145/3231644.3231664)) : sur 425
+  étudiants et 13 examens passés à des moments différents, ceux qui semblaient connaître l'examen gagnaient environ
+  13 points sur 100 quand seules les valeurs changeaient, et environ 2 points avec un exercice tiré parmi 2 ou 4 (écart qui
+  n'est plus statistiquement distinct de zéro, IC à 95 % de −5 à +9). Les auteurs conseillent 4 variantes, 3 suffisant sans doute. L'étude n'est
+  pas une expérience contrôlée et ne dit rien de la copie entre voisins pendant une même séance, ni de l'aide d'une IA.
+
 ## Essayer en local
 
 Node.js 22 ou plus récent.
@@ -129,6 +146,7 @@ node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
+node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
 node e2e/lecteur.mjs             # lecteur de TP : frise, vitesse, déplacement, exploration
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)

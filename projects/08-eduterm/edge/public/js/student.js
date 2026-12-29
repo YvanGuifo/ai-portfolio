@@ -19,7 +19,7 @@ const term = terminal($("term"), () => {
   };
 });
 
-const showCourses = setupReader(room, () => term.focus(), (course, tab) => link.send({ t: "course", run: session?.run, id: course.id, tab }));
+const reader = setupReader(room, () => term.focus(), (course, tab) => link.send({ t: "course", run: session?.run, id: course.id, tab }));
 
 let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
 let pending = [];
@@ -104,7 +104,8 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       $("boot").classList.add("done");
       $("mode").hidden = $("submit").hidden = $("hand").hidden = $("keep").hidden = true;
       clock(null);
-      showCourses([]);
+      reader.courses([]);
+      reader.subject([]);
       localStorage.removeItem(READ);
       $("messages").replaceChildren();
       if (state === "supprimée") return notice("Cette séance n'existe plus : l'enseignant l'a supprimée, ou le lien est incorrect.");
@@ -115,7 +116,8 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
   onText(message) {
     if (message.t === "hello") return hello(message);
     if (message.t === "hand") return hand(message.hand);
-    if (message.t === "courses") return showCourses(message.courses);
+    if (message.t === "courses") return reader.courses(message.courses);
+    if (message.t === "subject") return reader.subject(message.subject);
     if (message.t === "message") return announce(message);
     if (message.t === "sync") return sendScreen(true);
     if (message.t === "watch") return void (watched = message.on);
@@ -145,7 +147,8 @@ async function hello(message) {
   $("control").hidden = !message.control;
   hand(message.hand);
   message.messages.forEach(announce);
-  showCourses(message.courses);
+  reader.courses(message.courses);
+  reader.subject(message.subject);
   if (away) link.send({ t: "away", run: message.run, on: away }); // nouvelle connexion ou nouvelle machine
   clock(message.submitted || message.closing ? null : message.ends, message.now);
   if (session?.run === message.run) {

@@ -1,5 +1,6 @@
 import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { SIZE } from "./config.js";
+import { exerciseTitle } from "./subject.js";
 
 export const $ = (id) => document.getElementById(id);
 
@@ -48,12 +49,23 @@ export function countdown(show) {
   };
 }
 
+/** Sujet d'un étudiant. Le texte vient de l'enseignant : jamais lu comme du HTML. */
+export function subjectView(subject, answers = false) {
+  return subject.map((exercise, i) =>
+    el("section", { className: "exercise" },
+      el("h3", { textContent: exerciseTitle(exercise, i) }),
+      answers ? el("p", { className: "dim", textContent: `Variante ${exercise.number}` }) : "",
+      el("p", { className: "text", textContent: exercise.text }),
+      answers ? el("p", { className: "text answer" }, el("strong", { textContent: "Réponse attendue : " }), exercise.answer || "non précisée") : ""));
+}
+
 export async function post(path, data) {
+  const text = JSON.stringify(data);
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Requested-With": "eduterm" },
-    body: JSON.stringify(data),
-    keepalive: true, // un envoi commencé se termine même si la page se ferme
+    body: text,
+    keepalive: text.length < 20_000, // au-delà de 64 Kio, le navigateur refuse l'envoi ; un envoi commencé se termine même si la page se ferme
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error ?? `erreur ${response.status}`);

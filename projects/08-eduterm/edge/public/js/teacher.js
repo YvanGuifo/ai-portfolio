@@ -5,7 +5,8 @@ import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { setupPlayer } from "./player.js";
-import { $, connect, countdown, el, post, showState, terminal } from "./ui.js";
+import { setupSubjects } from "./subjects.js";
+import { $, connect, countdown, el, post, showState, subjectView, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const cards = new Map();
@@ -137,6 +138,7 @@ function roster(message) {
       card.term.reset();
       card.commands.replaceChildren();
       card.shown.textContent = "";
+      if (opened === card) history(card);
     }
     const { online, submitted, hand, last, done, fails } = student;
     Object.assign(card, { online, submitted, hand, last, done, fails });
@@ -244,6 +246,7 @@ function createCard({ id, name, matricule, code }) {
     why: el("span", { className: "dim" }),
     commands: el("ol", { className: "list" }),
     alerts: el("ul", { className: "list" }),
+    subject: el("details", { className: "subject", hidden: true }, el("summary", { textContent: "Sujet reçu et réponses attendues" }), el("div")),
     details: new Map(), // numéro d'alerte → texte, complété au retour de l'étudiant
     out: el("span", { className: "badge warn", hidden: true }),
     screen: el("div", { className: "term" }),
@@ -264,6 +267,7 @@ function createCard({ id, name, matricule, code }) {
     el(
       "div",
       { className: "details" },
+      card.subject,
       el("div", {}, el("h2", { textContent: "Commandes déclarées" }), card.commands),
       el("div", {}, el("h2", { textContent: "Alertes et navigation" }), card.alerts),
     ),
@@ -354,8 +358,14 @@ async function history(card) {
   if (!response.ok) return;
   const log = await response.json();
   if (log.run !== card.run) return;
+  showSubject(card.subject, log.subject);
   card.commands.replaceChildren();
   for (const record of log.commands) command({ s: card.id, ...record });
+}
+
+function showSubject(node, subject) {
+  node.hidden = !subject.length;
+  node.lastElementChild.replaceChildren(...subjectView(subject, true));
 }
 
 function setControl(card, on, tell = true) {
@@ -452,6 +462,7 @@ let current = null;
 
 let reviewed = null; // étudiant dont le travail est ouvert
 setupCourses(room, () => graded);
+setupSubjects(room, () => graded, () => opened && history(opened));
 const notes = setupNotes(room, (id) => review(cards.get(id)));
 
 /** Ouvre le travail d'un étudiant pour le noter ; la relecture, plus longue, est lancée à la demande. */
@@ -468,6 +479,9 @@ async function review(card) {
   if (!$("verify").open) $("verify").showModal();
   $("verify").scrollTop = 0;
   notes.show(card.id);
+  $("v-subject").hidden = true;
+  const response = await fetch(`/api/rooms/${room}/log/${card.id}`).catch(() => null);
+  if (response?.ok && reviewed === card) showSubject($("v-subject"), (await response.json()).subject);
 }
 
 async function verify(card) {

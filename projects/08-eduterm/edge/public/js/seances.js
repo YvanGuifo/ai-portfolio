@@ -156,8 +156,8 @@ function end() {
   const model = form.model.checked;
   $("edit-start").hidden = $("edit-keep").hidden = $("edit-end").hidden = $("edit-erase").hidden = model;
   $("edit-from").textContent = !origin ? "" : follows
-    ? "Pour le même groupe : chaque étudiant retrouve ses fichiers avec son code de reprise. Les cours et la grille sont copiés. Un TP noté part toujours d'une machine neuve."
-    : "Pour un autre groupe : les cours et la grille de notation seront copiés, pas les étudiants ni leurs travaux.";
+    ? "Pour le même groupe : chaque étudiant retrouve ses fichiers avec son code de reprise. Les cours, le sujet et la grille sont copiés, et chacun garde ses exercices. Un TP noté part toujours d'une machine neuve."
+    : "Pour un autre groupe : les cours, le sujet et la grille de notation seront copiés, pas les étudiants ni leurs travaux.";
   const starts = Date.parse(form.starts.value);
   const minutes = form.minutes.valueAsNumber;
   $("edit-end").textContent = starts && validMinutes(minutes)

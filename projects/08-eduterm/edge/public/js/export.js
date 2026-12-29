@@ -2,6 +2,7 @@
 import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { checkFiles, csv, gunzip, parseFiles, safeName, safePath, zip } from "./archive.js";
 import { SIZE } from "./config.js";
+import { exerciseTitle } from "./subject.js";
 import { el } from "./ui.js";
 
 export const stamp = (ts) => (ts ? new Date(ts).toLocaleString("fr-FR").replace(",", "") : "");
@@ -59,6 +60,8 @@ async function folder(log, files, screen, declared = log.files) {
   const entries = [
     [`${base}/commandes.txt`, log.commands.map((c, i) => `${stamp(c.ts)}  ${log.commands[i - 1]?.cwd ?? "/home/etudiant"} $ ${c.cmd}${c.code ? `    (échec ${c.code})` : ""}\n`).join("")],
   ];
+  if (log.subject?.length)
+    entries.push([`${base}/sujet.txt`, log.subject.map((e, i) => `${exerciseTitle(e, i)} (variante ${e.number})\n\n${e.text}\n\nRéponse attendue : ${e.answer || "non précisée"}\n`).join("\n\n")]);
   if (screen) entries.push([`${base}/ecran.txt`, await transcript(await gunzip(screen))]);
   if (files) {
     const list = parseFiles(new TextDecoder().decode(await gunzip(files)));
@@ -73,6 +76,7 @@ const README = `Export EduTerm
 
 presence.csv        liste de présence (matricules déclarés par les étudiants, non vérifiés)
 Un dossier par étudiant :
+  sujet.txt         énoncé reçu par l'étudiant et réponse attendue, s'il y a un sujet : à ne pas lui transmettre
   commandes.txt     commandes tapées, avec l'heure de réception
   ecran.txt         texte affiché par son terminal
   fichiers/         contenu de son dossier personnel (fichiers de 1 Mo au plus)
