@@ -3,7 +3,7 @@
 // Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
-import { AWAY_MS, MAX_HOME, cleanMessage, duration, eraseTime, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { AWAY_MS, MAX_HOME, cleanMessage, duration, eraseTime, failures, isPaste, personalEnd, validEvents, validExtra, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 import { HTML, MAX_COURSES } from "../public/js/course.js";
 import { cleanLevels } from "../public/js/grades.js";
 import { draw, randomInt } from "../public/js/subject.js";
@@ -55,6 +55,8 @@ export class Room extends DurableObject {
         this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
       if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'hand'"))
         this.sql.exec(`ALTER TABLE students ADD COLUMN hand INTEGER; ${MESSAGES}`);
+      if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'extra'"))
+        this.sql.exec("ALTER TABLE students ADD COLUMN extra INTEGER DEFAULT 0");
       if (!columns.includes("grid"))
         this.sql.exec(`ALTER TABLE room ADD COLUMN grid TEXT; ALTER TABLE runs ADD COLUMN checked TEXT; ${MARKS}`);
       if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'courses'")) this.sql.exec(COURSES);
@@ -113,7 +115,7 @@ export class Room extends DurableObject {
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
           began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT,
           keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT);
-        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT);
+        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT, extra INTEGER DEFAULT 0);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT,
           PRIMARY KEY (student, run)) WITHOUT ROWID;
@@ -194,14 +196,14 @@ export class Room extends DurableObject {
 
   /** Appelé par la séance suivante. Un TP noté n'est jamais repris : on remonte au dernier travail libre. */
   left(code, matricule) {
-    const student = this.#exists() && this.#one("SELECT id FROM students WHERE code = ? AND lower(matricule) = lower(?)", code, matricule);
+    const student = this.#exists() && this.#one("SELECT id, extra FROM students WHERE code = ? AND lower(matricule) = lower(?)", code, matricule);
     if (!student) return null;
     const work = this.#one(
       `SELECT data FROM works w JOIN runs r ON r.student = w.student AND r.run = w.run
        WHERE w.student = ? AND w.kind IN ('home', 'start') AND NOT coalesce(r.graded, 0) ORDER BY w.run DESC, w.kind LIMIT 1`,
       student.id,
     );
-    return { data: work?.data ?? null, subject: this.#subjectRow(student.id, 0)?.data ?? null };
+    return { data: work?.data ?? null, extra: student.extra, subject: this.#subjectRow(student.id, 0)?.data ?? null };
   }
 
   /** Dernier travail laissé avec ce code. Un étudiant absent à une séance reprend celui d'avant. */
@@ -374,6 +376,7 @@ export class Room extends DurableObject {
        SELECT max(coalesce((SELECT max(id) FROM students), 0), coalesce(removed, 0)) + 1, ?, ?, ?, ? FROM room RETURNING id`,
       digest, name, matricule, kept ? code : randomText(10),
     );
+    if (kept?.extra) this.sql.exec("UPDATE students SET extra = ? WHERE id = ?", kept.extra, id);
     // Il continue le même travail : même exercice, mêmes valeurs.
     if (kept?.subject) this.sql.exec("INSERT INTO subjects VALUES (?, 0, ?)", id, kept.subject);
     this.#newRun(id);
@@ -658,7 +661,10 @@ export class Room extends DurableObject {
 
   #newRun(student) {
     const previous = this.#run(student);
-    const { graded, began } = this.#room();
+    const { began } = this.#room();
+    const ends = this.#endOf(student);
+    // La classe a fini, et seuls des temps majorés continuent : il n'y a plus d'épreuve pour lui.
+    const graded = Number(Boolean(this.#room().graded) && !(ends && Date.now() >= ends));
     // Machine remise à neuf pendant l'épreuve : le sujet reste le même.
     if (graded && previous?.graded && previous.start >= began)
       this.sql.exec("INSERT INTO subjects SELECT student, run + 1, data FROM subjects WHERE student = ? AND run = ?", student, previous.run);
@@ -759,7 +765,7 @@ export class Room extends DurableObject {
 
   #hello(ws, id) {
     const run = this.#run(id);
-    const { title, ends } = this.#room();
+    const { title } = this.#room();
     const { name, hand, code } = this.#one("SELECT name, hand, code FROM students WHERE id = ?", id);
     this.#send(ws, {
       t: "hello",
@@ -770,7 +776,7 @@ export class Room extends DurableObject {
       start: run.start,
       now: Date.now(),
       graded: Boolean(run.graded),
-      ends: run.graded ? ends : null,
+      ends: run.graded ? this.#endOf(id) : null,
       closing: Boolean(run.closing),
       submitted: Boolean(run.submitted),
       saved: this.#works(id, run.run),
@@ -819,7 +825,7 @@ export class Room extends DurableObject {
 
   #roster() {
     const room = this.#room();
-    const students = this.#all("SELECT id, name, matricule, hand, code FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+    const students = this.#all("SELECT id, name, matricule, hand, code, extra FROM students ORDER BY name COLLATE NOCASE").map((s) => {
       const came = this.#came(s.id);
       const run = this.#run(s.id);
       return {
@@ -830,6 +836,8 @@ export class Room extends DurableObject {
         run: run.run,
         graded: Boolean(run.graded),
         submitted: run.submitted,
+        closing: Boolean(run.closing),
+        ends: run.graded ? this.#endOf(s.id) : null,
         alerts: this.#all(
           // Les alertes d'abord : beaucoup de navigation ne doit pas en cacher une.
           "SELECT * FROM (SELECT id, ts, kind, detail, soft FROM alerts WHERE student = ? AND run = ? ORDER BY soft IS NULL DESC, id DESC LIMIT 100) ORDER BY id DESC",
@@ -1007,6 +1015,7 @@ export class Room extends DurableObject {
       run.run,
     );
     this.#send(ws, { t: "submitted", run: run.run });
+    this.#settle();
     this.#toTeachers(this.#roster());
   }
 
@@ -1043,8 +1052,17 @@ export class Room extends DurableObject {
         break;
       case "extend": {
         const { graded, ends } = this.#room();
-        if (!graded || !ends || !validMinutes(data.minutes)) return;
+        if (!graded || !ends || Date.now() >= ends || !validMinutes(data.minutes)) return;
         this.#setEnd(ends + data.minutes * 60_000);
+        this.#toTeachers(this.#roster());
+        break;
+      }
+      case "extra": {
+        if (!student || !validExtra(data.extra)) return;
+        this.sql.exec("UPDATE students SET extra = ? WHERE id = ?", data.extra, student);
+        if (this.#unfinished().some((s) => s.id === student)) this.#toStudent(student, { t: "end", ends: this.#endOf(student), now: Date.now() });
+        this.#settle();
+        this.#schedule();
         this.#toTeachers(this.#roster());
         break;
       }
@@ -1091,33 +1109,63 @@ export class Room extends DurableObject {
         for (const s of this.ctx.getWebSockets(`s${id}`)) this.#hello(s, id);
       } else {
         const run = this.#run(id);
-        if (!run.graded || run.submitted) continue;
-        this.sql.exec("UPDATE runs SET closing = ? WHERE student = ? AND run = ?", Date.now(), id, run.run);
-        this.#toStudent(id, { t: "finish" });
+        if (run.graded && !run.submitted && !run.closing) this.#finish(id, run.run);
       }
     }
     this.#sendCourses();
     this.#toTeachers(this.#roster());
   }
 
+  #finish(id, run) {
+    this.sql.exec("UPDATE runs SET closing = ? WHERE student = ? AND run = ?", Date.now(), id, run);
+    this.#toStudent(id, { t: "finish" });
+  }
+
+  /** Heure de fin d'un étudiant, temps majoré compris, ou null si l'épreuve n'a pas de limite. */
+  #endOf(id) {
+    const { began, ends } = this.#room();
+    return personalEnd(began, ends, this.#one("SELECT extra FROM students WHERE id = ?", id).extra);
+  }
+
+  /** Étudiants dont l'épreuve n'est ni remise ni terminée. */
+  #unfinished() {
+    return this.#all("SELECT id FROM students").flatMap(({ id }) => {
+      const run = this.#run(id);
+      return run?.graded && !run.submitted && !run.closing ? [{ id, run: run.run, ends: this.#endOf(id) }] : [];
+    });
+  }
+
+  /** Arrête chacun à son heure. Le TP noté se termine avec le dernier temps majoré. */
+  #settle() {
+    const { graded, ends } = this.#room();
+    const now = Date.now();
+    if (!graded || !ends) return;
+    const left = this.#unfinished();
+    const due = left.filter((s) => now >= s.ends);
+    if (now >= ends && due.length === left.length) return this.#setGraded(false);
+    for (const { id, run } of due) this.#finish(id, run);
+    if (now >= ends) this.#toTeachers(this.#roster());
+  }
+
   /** Le relais tient l'heure de fin : elle ne dépend ni du navigateur de l'étudiant, ni de celui de l'enseignant. */
   #setEnd(ends) {
     this.sql.exec("UPDATE room SET ends = ?", ends);
     this.#schedule();
-    for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, { t: "end", ends, now: Date.now() });
+    for (const { id } of this.#all("SELECT id FROM students")) this.#toStudent(id, { t: "end", ends: this.#endOf(id), now: Date.now() });
   }
 
-  /** Une seule alarme par séance : elle sonne à la fin du TP noté ou à l'effacement, au plus tôt des deux. */
+  /** Une seule alarme par séance : elle sonne à la prochaine fin d'épreuve ou à l'effacement, au plus tôt. */
   #schedule() {
     const { ends, erase } = this.#room();
-    if (ends || erase) this.ctx.storage.setAlarm(Math.min(ends ?? Infinity, erase ?? Infinity));
+    const next = [ends > Date.now() ? ends : null, ...(ends ? this.#unfinished().map((s) => s.ends) : []), erase].filter(Boolean);
+    if (next.length) this.ctx.storage.setAlarm(Math.min(...next));
     else this.ctx.storage.deleteAlarm();
   }
 
   async alarm() {
     if (!this.#exists()) return;
-    const { graded, ends, erase } = this.#room();
-    if (graded && ends && Date.now() >= ends) this.#setGraded(false);
+    const { erase } = this.#room();
+    this.#settle();
     if (erase && Date.now() >= erase) {
       const busy = this.#room().graded || this.#all("SELECT id FROM students").some(({ id }) => this.#online(id));
       if (!busy) return void (await this.#erase());

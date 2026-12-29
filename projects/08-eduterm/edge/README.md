@@ -68,6 +68,11 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Compte à rebours** visible par l'enseignant et par les étudiants, qui sont prévenus à 5 minutes et à
   1 minute de la fin. « Ajouter 5 minutes » prolonge l'épreuve pour toute la classe. À zéro, les travaux
   sont remis automatiquement : c'est le relais qui tient l'heure, même si l'enseignant a fermé son onglet.
+- **Temps majoré** : sur la carte agrandie d'un étudiant, « Durée de l'épreuve » donne un quart, un tiers, la moitié ou
+  le double de temps en plus, avant ou pendant le TP noté. Chacun voit son propre compte à rebours et son travail est remis à
+  son heure ; l'épreuve se termine avec le dernier temps majoré. « Ajouter 5 minutes » augmente aussi la majoration. Le
+  réglage suit l'étudiant qui entre dans la séance suivante avec son code de reprise ; sinon il est à refaire. EduTerm ne garde aucun motif et n'en dit rien aux autres étudiants,
+  mais la carte agrandie se voit si l'écran de l'enseignant est projeté.
 - **Vérifier** : son navigateur rejoue les touches de l'étudiant dans la même machine Linux, puis
   compare les commandes et les fichiers. Le résultat à noter est celui de cette relecture.
 
@@ -151,6 +156,7 @@ node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
+node e2e/temps.mjs               # temps majoré : une fin par étudiant, remise automatique, prolongation
 node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
 node e2e/document.mjs            # document donné comme sujet : Markdown, page web, PDF (Chromium complet requis)
 node e2e/lecteur.mjs             # lecteur de TP : frise, vitesse, déplacement, exploration

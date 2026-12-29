@@ -127,6 +127,9 @@ progress::-moz-progress-bar { background: var(--coral); }
 .card .term { padding: 6px; overflow: hidden; }
 .card button { min-height: 40px; padding: .35rem .8rem; font-size: .95rem; }
 .card .last { min-height: 1.5em; font: .875rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.open > .extra { grid-column: 1 / -1; }
+.extra summary { cursor: pointer; width: max-content; padding: .4rem 0; }
+.extra select { display: block; margin: .3rem 0 .5rem; }
 .card:not(.open) .details, .card:not(.open) .resume { display: none; }
 .card.open { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); align-items: start; }
 .card.open > .card-head, .card.open > .actions, .card.open > .dim { grid-column: 1 / -1; }

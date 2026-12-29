@@ -1,6 +1,6 @@
 import { gzip } from "./archive.js";
 import { exportReplay, exportWork, presence, savePresence } from "./export.js";
-import { attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, showCode, validMinutes } from "./journal.js";
+import { EXTRA_TIME, attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, personalEnd, showCode, validMinutes } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
@@ -75,16 +75,24 @@ const clock = countdown((left) => {
   $("spent").value = Math.min(1, 1 - left / length);
 });
 
-function exam({ began, ends, now }) {
-  length = ends - began;
-  clock(ends, now);
-  $("exam-title").textContent = graded ? "TP noté en cours" : "Aucun TP noté en cours";
+let period = {}; // début et fin de l'épreuve de la classe
+let late = []; // étudiants en temps majoré, encore au travail
+const learners = (n) => `${n} étudiant${n > 1 ? "s" : ""} en temps majoré`; // jamais de nom ici : la page peut être projetée
+function exam({ began, ends, now, students }) {
+  late = students.filter((s) => s.graded && !s.submitted && !s.closing && s.ends > ends);
+  const last = Math.max(ends, ...late.map((s) => s.ends));
+  const over = graded && ends && now >= ends; // la classe a fini, pas les temps majorés
+  period = { began, ends };
+  length = (over ? last : ends) - began;
+  clock(over ? last : ends, now);
+  $("exam-title").textContent = over ? "Temps majoré en cours" : graded ? "TP noté en cours" : "Aucun TP noté en cours";
   $("exam-end").textContent = !graded
     ? "Choisis une durée, puis lance l'épreuve pour toute la classe."
-    : ends ? `Remise automatique à ${hour(ends)}` : `Commencé à ${hour(began)}, sans limite de temps`;
+    : over ? `Le reste de la classe a fini à ${hour(ends)}. Encore ${learners(late.length)}, jusqu'à ${hour(last)} au plus tard.`
+    : ends ? `Remise automatique à ${hour(ends)}${late.length ? `, puis à ${hour(last)} au plus tard pour ${learners(late.length)}` : ""}` : `Commencé à ${hour(began)}, sans limite de temps`;
   $("graded").textContent = graded ? "Terminer maintenant" : "Démarrer un TP noté";
   $("graded").classList.toggle("primary", !graded);
-  $("more").hidden = !graded || !ends;
+  $("more").hidden = !graded || !ends || over;
 }
 
 let minutes = 90; // null : sans limite
@@ -94,9 +102,14 @@ function choose(value, typed = false) {
   for (const b of $("choices").children) b.ariaPressed = String(b.value === String(value));
   const good = value === null || validMinutes(value);
   $("go").disabled = !good;
+  const extras = [...cards.values()].map((card) => card.extra).filter(Boolean);
+  const now = Date.now();
+  const ends = now + value * 60_000;
   $("start-end").textContent = !good
     ? "Indique une durée entre 1 et 480 minutes."
-    : value === null ? "Tu arrêteras l'épreuve toi-même." : `Fin prévue à ${hour(Date.now() + value * 60_000)}`;
+    : value === null
+      ? `Tu arrêteras l'épreuve toi-même.${extras.length ? " Sans limite de temps, le temps majoré ne s'applique pas." : ""}`
+      : `Fin prévue à ${hour(ends)}${extras.length ? `, et à ${hour(personalEnd(now, ends, Math.max(...extras)))} au plus tard pour ${learners(extras.length)}` : ""}`;
 }
 for (const [value, text] of [[30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"], [120, "2 h"], [null, "Sans limite"]]) {
   const button = el("button", { type: "button", value: String(value), textContent: text });
@@ -106,7 +119,8 @@ for (const [value, text] of [[30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "
 $("minutes").addEventListener("input", () => choose($("minutes").valueAsNumber, true));
 $("graded").addEventListener("click", () => {
   if (graded) {
-    if (confirm("Terminer le TP noté ? Les travaux en cours seront remis tels quels.")) link.send({ t: "graded", on: false });
+    const cut = late.length ? ` Attention : ${learners(late.length)} ${late.length > 1 ? "perdront" : "perdra"} le temps qui reste.` : "";
+    if (confirm(`Terminer le TP noté ? Les travaux en cours seront remis tels quels.${cut}`)) link.send({ t: "graded", on: false });
     return;
   }
   choose(minutes);
@@ -143,6 +157,10 @@ function roster(message) {
     const { online, submitted, hand, last, done, fails } = student;
     Object.assign(card, { online, submitted, hand, last, done, fails });
     card.graded = student.graded;
+    card.extra = student.extra;
+    card.working = student.graded && !student.submitted && !student.closing;
+    card.time.value = student.extra;
+    setText(card.timeNote, card.working && student.ends ? `Son épreuve se termine à ${hour(student.ends)}.` : "Compté sur la durée du TP noté, et gardé s'il reprend son travail dans la séance suivante.");
     card.state.textContent = student.submitted
       ? `rendu à ${time(student.submitted)}`
       : student.online ? "en ligne" : "déconnecté";
@@ -256,6 +274,8 @@ function createCard({ id, name, matricule, code }) {
     reset: el("button", { textContent: "Réinitialiser", hidden: true }),
     save: el("button", { textContent: "Exporter", hidden: true }),
     remove: el("button", { className: "danger", textContent: "Supprimer", hidden: true }),
+    time: el("select", {}, ...EXTRA_TIME.map(([value, textContent]) => el("option", { value, textContent }))),
+    timeNote: el("span", { className: "dim" }),
   };
   card.node = el(
     "section",
@@ -271,6 +291,7 @@ function createCard({ id, name, matricule, code }) {
       el("div", {}, el("h2", { textContent: "Commandes déclarées" }), card.commands),
       el("div", {}, el("h2", { textContent: "Alertes et navigation" }), card.alerts),
     ),
+    el("details", { className: "resume extra" }, el("summary", { textContent: "Durée de l'épreuve" }), el("label", {}, "Temps majoré en TP noté", card.time), card.timeNote),
     el("p", { className: "dim resume", textContent: `Code de reprise, à redonner s'il est perdu : ${showCode(code)}` }),
     card.shown,
   );
@@ -291,6 +312,13 @@ function createCard({ id, name, matricule, code }) {
   card.reset.addEventListener("click", () => {
     if (confirm(`Redonner une machine neuve à ${name} ? Ses fichiers actuels seront perdus.`))
       link.send({ t: "reset", s: id });
+  });
+  card.time.addEventListener("change", () => {
+    const extra = Number(card.time.value);
+    const ends = card.working && personalEnd(period.began, period.ends, extra);
+    const stop = ends && ends <= Date.now() + shift;
+    if (stop && !confirm(`Avec ce réglage, l'épreuve de ${name} est déjà finie : son travail sera remis tout de suite. Continuer ?`)) return void (card.time.value = card.extra);
+    if (!link.send({ t: "extra", s: id, extra })) card.time.value = card.extra;
   });
   card.remove.addEventListener("click", () => {
     removed = card;

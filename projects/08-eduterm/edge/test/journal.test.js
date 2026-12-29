@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  cleanCode, duration, homeDue, showCode,
+  EXTRA_TIME, cleanCode, duration, homeDue, personalEnd, showCode, validExtra,
   Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState,
 } from "../public/js/journal.js";
 
@@ -110,6 +110,17 @@ test("Ctrl+C et la touche qui suit Échap gardent leur délai", () => {
 test("la durée d'un TP noté est un nombre entier de minutes, de 1 à 480", () => {
   for (const good of [1, 90, 480]) assert.equal(validMinutes(good), true, String(good));
   for (const bad of [0, -5, 481, 1.5, "90", null, undefined, NaN]) assert.equal(validMinutes(bad), false, String(bad));
+});
+
+test("le temps majoré se compte par heure d'épreuve et suit les prolongations", () => {
+  const hour = 3_600_000;
+  assert.equal(personalEnd(1000, 1000 + 1.5 * hour, 20), 1000 + 2 * hour, "tiers temps : 1 h 30 devient 2 h");
+  assert.equal(personalEnd(0, 2 * hour, 60), 4 * hour);
+  assert.equal(personalEnd(0, hour, 0), hour);
+  assert.equal(personalEnd(0, hour + 300_000, 20) - personalEnd(0, hour, 20), 400_000, "5 minutes de plus en donnent 6 min 40 s");
+  assert.equal(personalEnd(1000, null, 20), null, "sans limite, pas de majoration");
+  for (const [value] of EXTRA_TIME) assert.equal(validExtra(value), true);
+  for (const bad of [1, -20, 120, "20", null, undefined, NaN]) assert.equal(validExtra(bad), false, String(bad));
 });
 
 test("le temps restant s'affiche en heures, minutes et secondes", () => {
