@@ -425,6 +425,72 @@ try {
     await teacher.click("#v-close");
   }
 
+  // Notation : enregistrée au fil de l'eau, note seulement quand tout est noté, invisible pour un étudiant.
+  const level = (criterion, n) => teacher.locator("#mark fieldset", { hasText: criterion }).locator(`input[value="${n}"]`).check();
+  await teacher.click("#grades");
+  await teacher.locator("#t-rows tr", { hasText: "Bob" }).filter({ hasText: "écart" }).waitFor();
+  await teacher.getByRole("button", { name: "Noter Alice" }).click();
+  await level("Résultat conforme", 2);
+  assert.equal(await teacher.locator("#m-total").innerText(), "1 critère noté sur 5");
+  await level("Qualité des commandes", 1);
+  await level("Explique son travail", 2);
+  await level("Trouve la cause", 3);
+  await level("S'adapte", 0);
+  assert.equal(await teacher.locator("#m-total").innerText(), "11,33 / 20");
+  await teacher.fill("#mark textarea", "=Bon <b>travail</b>");
+  await teacher.click("#m-next"); // changer d'étudiant tout de suite n'efface ni ne mélange rien
+  await teacher.locator("#v-title", { hasText: "Bob" }).waitFor();
+  await teacher.locator("#m-total", { hasText: "0 critère noté" }).waitFor();
+  await teacher.screenshot({ path: "e2e/out/notation.png" });
+  // Réseau coupé : la note reste à l'écran, l'enseignant est prévenu et peut réessayer.
+  const blocked = (route) => route.abort();
+  await teacher.route("**/grades/2", blocked);
+  await level("Résultat conforme", 3);
+  await teacher.locator("#m-state", { hasText: "Note de Bob non enregistrée" }).waitFor();
+  await teacher.click("#m-next");
+  await teacher.waitForTimeout(500);
+  assert.match(await teacher.locator("#v-title").innerText(), /Bob/);
+  await teacher.unroute("**/grades/2", blocked);
+  await teacher.click("#m-retry");
+  await teacher.locator("#m-state", { hasText: /^Enregistré\./ }).waitFor();
+  await teacher.click("#v-close");
+  await teacher.reload();
+  await teacher.locator("[data-student=Alice]").getByRole("button", { name: "Noter" }).click();
+  await teacher.locator("#m-total", { hasText: "11,33 / 20" }).waitFor();
+  assert.equal(await teacher.inputValue("#mark textarea"), "=Bon <b>travail</b>");
+  await teacher.click("#v-close");
+  await teacher.click("#grades");
+  await teacher.locator("#t-stats", { hasText: "1 copie notée sur 2. Moyenne 11,33" }).waitFor();
+  const sheet = (await download(teacher, teacher.locator("#t-save"), "notes.csv")).split("\r\n");
+  assert.match(sheet[0], /^\ufeffMatricule \(déclaré\);Nom;Note \/ 20;Livrable \/ 9;Compréhension \/ 11;/);
+  assert.match(sheet[1], /^'=2026Alice;Alice;11,33;4,67;6,67;2;1;2;3;0;'=Bon <b>travail<\/b>;noté;.*;conforme;\d+$/);
+  assert.match(sheet[2], /^'=2026Bob;Bob;;;;3;;;;;;incomplet \(1 sur 5\);.*;écart;\d+$/);
+  // Changer les points recalcule la note ; la grille est reprise pour la séance suivante.
+  await teacher.click("#t-grid");
+  await teacher.locator("#g-rows [name=points]").first().fill("0");
+  assert.equal(await teacher.locator("#g-save").isDisabled(), true);
+  await teacher.locator("#g-rows [name=points]").first().fill("2");
+  await teacher.locator("#g-check", { hasText: "Total : 17 points" }).waitFor();
+  await teacher.screenshot({ path: "e2e/out/grille.png" });
+  await teacher.click("#g-save");
+  await teacher.locator("#t-rows tr", { hasText: "Alice" }).filter({ hasText: "9,33" }).waitFor();
+  await teacher.click("#t-close");
+  const reused = await teacher.evaluate(async () => {
+    const send = { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "eduterm" } };
+    const { room: next } = await (await fetch("/api/rooms", { ...send, body: JSON.stringify({ title: "Suite" }) })).json();
+    const { grid, saved } = await (await fetch(`/api/rooms/${next}/grades`)).json();
+    await fetch(`/api/rooms/${next}/cancel`, { ...send, body: "{}" });
+    return [grid[0].points, saved];
+  });
+  assert.deepEqual(reused, [2, false]);
+  const cheats = await bob.evaluate(async (r) => {
+    const send = (path, data) => fetch(`/api/rooms/${r}/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "eduterm" }, body: JSON.stringify(data) }).then((x) => x.status);
+    const grid = [{ id: "a", zone: "livrable", name: "a", points: 1, levels: ["", "", "", ""] }];
+    return [(await fetch(`/api/rooms/${r}/grades`)).status, await send("grades", { grid }), await send("grades/2", { levels: { consigne: 3 }, comment: "" }), await send("check/2", { run: 2, result: "conforme" })];
+  }, room);
+  assert.deepEqual(cheats, [403, 403, 403, 403]);
+  step("notation : note, export CSV, grille modifiée et reprise, étudiant refusé");
+
   const forbidden = await alice.evaluate((r) => fetch(`/api/rooms/${r}/log/1`).then((x) => x.status), room);
   assert.ok(forbidden === 401 || forbidden === 403, `journal lisible par un étudiant (${forbidden})`);
   step("un étudiant ne peut pas lire les journaux");

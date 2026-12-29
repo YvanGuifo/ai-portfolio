@@ -1,5 +1,6 @@
 // Point d'entrée du relais : comptes de séance (cookies) et aiguillage vers la classe concernée.
 import { cleanLogin, validProof } from "../public/js/account.js";
+import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { validMinutes, validStart } from "../public/js/journal.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
@@ -19,8 +20,8 @@ function readCookie(request, name) {
   return found?.slice(name.length + 1) ?? "";
 }
 
-async function body(request) {
-  if (Number(request.headers.get("Content-Length") ?? 0) > 10_000) return {};
+async function body(request, max = 10_000) {
+  if (Number(request.headers.get("Content-Length") ?? 0) > max) return {};
   try {
     const value = await request.json();
     return value && typeof value === "object" ? value : {};
@@ -93,6 +94,33 @@ export default {
     if (request.method === "GET" && action === "presence") {
       const result = await target.presence(teacherToken);
       return result ? json(result) : json({ error: "accès refusé" }, 403);
+    }
+
+    if (action === "grades" && !student) {
+      if (request.method === "GET") {
+        const result = await target.grades(teacherToken);
+        if (!result) return json({ error: "accès refusé" }, 403);
+        return json({ ...result, saved: Boolean(result.grid), grid: result.grid ?? (await (await space(env, teacherToken)).grid()) });
+      }
+      if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
+      const grid = cleanGrid((await body(request, 40_000)).grid);
+      if (!grid) return json({ error: "grille invalide" }, 400);
+      if (!(await target.saveGrid(teacherToken, grid))) return json({ error: "accès refusé" }, 403);
+      await (await space(env, teacherToken)).saveGrid(grid);
+      return json({});
+    }
+
+    if (request.method === "POST" && action === "grades") {
+      const { levels, comment } = await body(request);
+      if (typeof comment !== "string" || comment.length > MAX_COMMENT) return json({ error: "commentaire invalide" }, 400);
+      const result = await target.saveMark(teacherToken, Number(student), levels, comment.trim());
+      return result.error ? json({ error: result.error }, result.status) : json({});
+    }
+
+    if (request.method === "POST" && action === "check") {
+      const { run, result } = await body(request);
+      if (!Number.isInteger(run) || (result !== "conforme" && result !== "ecart")) return json({ error: "résultat invalide" }, 400);
+      return (await target.saveCheck(teacherToken, Number(student), run, result)) ? json({}) : json({ error: "accès refusé" }, 403);
     }
 
     if (action === "work" && (kind === "files" || kind === "screen")) {

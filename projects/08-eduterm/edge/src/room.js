@@ -4,6 +4,7 @@
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
 import { cleanMessage, failures, isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { cleanLevels } from "../public/js/grades.js";
 import { hashToken } from "./secrets.js";
 
 const MAX_STUDENTS = 80;
@@ -18,6 +19,7 @@ const VISITS_AND_WORKS = `
   CREATE TABLE works (student INTEGER, run INTEGER, kind TEXT, data BLOB, PRIMARY KEY (student, run, kind));`;
 // student NULL : message à toute la classe.
 const MESSAGES = "CREATE TABLE messages (id INTEGER PRIMARY KEY, ts INTEGER, student INTEGER, text TEXT);";
+const MARKS = "CREATE TABLE marks (student INTEGER PRIMARY KEY, run INTEGER, levels TEXT, comment TEXT);";
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -32,6 +34,8 @@ export class Room extends DurableObject {
         this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
       if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'hand'"))
         this.sql.exec(`ALTER TABLE students ADD COLUMN hand INTEGER; ${MESSAGES}`);
+      if (!columns.includes("grid"))
+        this.sql.exec(`ALTER TABLE room ADD COLUMN grid TEXT; ALTER TABLE runs ADD COLUMN checked TEXT; ${MARKS}`);
     }
   }
 
@@ -71,10 +75,10 @@ export class Room extends DurableObject {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
-          began INTEGER, ends INTEGER, starts INTEGER, until INTEGER);
+          began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
-          closing INTEGER, submitted INTEGER, files TEXT, final TEXT,
+          closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT,
           PRIMARY KEY (student, run)) WITHOUT ROWID;
         CREATE TABLE batches (student INTEGER, run INTEGER, seq INTEGER, ts INTEGER, events TEXT,
           PRIMARY KEY (student, run, seq)) WITHOUT ROWID;
@@ -85,6 +89,7 @@ export class Room extends DurableObject {
           PRIMARY KEY (student, run, id)) WITHOUT ROWID;
         ${VISITS_AND_WORKS}
         ${MESSAGES}
+        ${MARKS}
       `);
     });
     this.sql.exec(
@@ -199,6 +204,50 @@ export class Room extends DurableObject {
       };
     });
     return { title, students };
+  }
+
+  async grades(token) {
+    if (!(await this.#isTeacher(token))) return null;
+    const { title, grid } = this.#room();
+    const marks = new Map(this.#all("SELECT * FROM marks").map((m) => [m.student, m]));
+    const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
+      const run = this.#run(s.id);
+      const given = marks.get(s.id);
+      return {
+        ...s,
+        submitted: run.graded ? run.submitted : null,
+        alerts: this.#next("alerts", "id", s.id, run.run),
+        checked: run.checked,
+        levels: given ? JSON.parse(given.levels) : {},
+        comment: given?.comment ?? "",
+        stale: Boolean(given) && given.run !== run.run, // machine remise à neuf depuis la note
+      };
+    });
+    return { title, grid: grid && JSON.parse(grid), students };
+  }
+
+  async saveGrid(token, grid) {
+    if (!(await this.#isTeacher(token))) return false;
+    this.sql.exec("UPDATE room SET grid = ?", JSON.stringify(grid));
+    return true;
+  }
+
+  async saveMark(token, student, given, comment) {
+    if (!(await this.#isTeacher(token))) return { error: "accès refusé", status: 403 };
+    const { grid } = this.#room();
+    const run = this.#run(student);
+    if (!grid || !run) return { error: "grille ou étudiant introuvable", status: 409 };
+    const levels = cleanLevels(given, JSON.parse(grid));
+    if (!levels) return { error: "niveaux invalides", status: 400 };
+    this.sql.exec("INSERT OR REPLACE INTO marks VALUES (?, ?, ?, ?)", student, run.run, JSON.stringify(levels), comment);
+    return {};
+  }
+
+  /** Résultat de la relecture faite par l'enseignant, gardé avec le travail vérifié. */
+  async saveCheck(token, student, run, result) {
+    if (!(await this.#isTeacher(token))) return false;
+    this.sql.exec("UPDATE runs SET checked = ? WHERE student = ? AND run = ?", result, student, run);
+    return true;
   }
 
   /** Travail envoyé par l'étudiant : une seule fois pour un TP noté, et seulement après la remise. */
