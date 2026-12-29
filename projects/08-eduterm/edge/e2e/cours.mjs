@@ -123,6 +123,17 @@ try {
   assert.equal(await student.locator("#course-view iframe").getAttribute("src"), WEB);
   assert.equal(await status(student, `/api/rooms/${room}/course/1`), 404);
   assert.equal(await status(teacher, `/api/rooms/${room}/course/1`), 200);
+  await teacher.click("#course-manage");
+  await teacher.locator("#c-list li", { hasText: "Mémo" }).getByText("Caché aux étudiants").waitFor();
+  assert.equal(await teacher.locator("#c-list li", { hasText: "en ligne" }).getByText("Caché aux étudiants").count(), 0);
+  await teacher.fill("#courses [name=url]", WEB);
+  await teacher.fill("#courses [name=name]", "Ajout tardif");
+  await teacher.click("#c-add");
+  await teacher.locator("#c-state", { hasText: "caché aux étudiants" }).waitFor();
+  assert.equal(await student.locator("#course-list option").count(), 1);
+  await teacher.locator("#c-list li", { hasText: "Ajout tardif" }).getByRole("button", { name: "Retirer" }).click();
+  await teacher.locator("#c-list li", { hasText: "Ajout tardif" }).waitFor({ state: "detached" });
+  await teacher.click("#c-close");
   await student.waitForFunction(() => document.getElementById("boot").classList.contains("done"), null, { timeout: 60_000 });
   await teacher.click("#graded");
   await student.waitForFunction(() => document.getElementById("course-list").options.length === 2);

@@ -375,7 +375,7 @@ $("export").addEventListener("click", () => exportAll([...cards.values()]));
 let current = null;
 
 let reviewed = null; // étudiant dont le travail est ouvert
-setupCourses(room);
+setupCourses(room, () => graded);
 const notes = setupNotes(room, (id) => review(cards.get(id)));
 
 /** Ouvre le travail d'un étudiant pour le noter ; la relecture, plus longue, est lancée à la demande. */
