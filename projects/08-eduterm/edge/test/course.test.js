@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
+import MarkdownIt from "markdown-it";
+import { PAGE_POLICY, cleanName, cleanUrl, fileType, framable, isPdf, losses, markdownPage } from "../public/js/course.js";
 
 test("seules les adresses https d'un autre site sont acceptées", () => {
   assert.equal(cleanUrl(" https://exemple.fr/cours?p=2#a ", "eduterm.dev"), "https://exemple.fr/cours?p=2#a");
@@ -26,4 +27,30 @@ test("un PDF est reconnu à son contenu, et le nom est borné", () => {
   assert.equal(isPdf(new Uint8Array()), false);
   assert.equal(cleanName(`  ${"a".repeat(90)}`).length, 80);
   assert.equal(cleanName(undefined), "");
+});
+
+test("le type d'un fichier vient de son extension", () => {
+  assert.equal(fileType("TP 1.v2.MD"), "text/markdown");
+  assert.equal(fileType("sujet.htm"), "text/html");
+  assert.equal(fileType("sujet.pdf"), "application/pdf");
+  for (const name of ["sujet.docx", "md", "sujet", "x.constructor"]) assert.equal(typeof fileType(name) === "string", false, name);
+});
+
+test("un sujet Markdown devient une page, sans son en-tête YAML", () => {
+  const page = markdownPage(MarkdownIt, "---\ntitle: secret\n---\n# Épreuve\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```bash\necho '<b>'\n```\n", "<i>TP</i>");
+  assert.match(page, /<h1>Épreuve<\/h1>/);
+  assert.match(page, /<td>1<\/td>/);
+  assert.match(page, /echo '&lt;b&gt;'/);
+  assert.match(page, /<title>&lt;i&gt;TP&lt;\/i&gt;<\/title>/);
+  assert.doesNotMatch(page, /secret/);
+  // Un simple trait en tête de texte n'est pas un en-tête.
+  assert.match(markdownPage(MarkdownIt, "---\nPremière partie\n\n---\nfin", "x"), /Première partie/);
+});
+
+test("ce qui manquera à la page est annoncé, et la page ne peut rien exécuter", () => {
+  assert.deepEqual(losses('<img src="https://a.fr/x.png"><img alt="" src="data:image/png;base64,AA"><p>texte</p>'), []);
+  assert.match(losses('<img src="fig/a.png"><img alt="b" src=b.png>')[0], /2 images/);
+  assert.match(losses("<script>1</script>")[0], /scripts/);
+  assert.match(PAGE_POLICY, /^sandbox /);
+  assert.doesNotMatch(PAGE_POLICY, /allow-scripts|allow-same-origin|script-src/);
 });

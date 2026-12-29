@@ -12,6 +12,10 @@ export function setupReader(room, onClose, onRead) {
   let shown = null; // document affiché
 
   const list = () => (subject.length ? [{ id: SUBJECT, name: "Mon sujet" }, ...courses] : courses);
+  const open = (doc) => {
+    if (panel.hidden) toggle(true);
+    show(doc);
+  };
 
   function show(doc) {
     if (doc?.id === shown?.id) return;
@@ -28,7 +32,8 @@ export function setupReader(room, onClose, onRead) {
       return;
     }
     const frame = el("iframe", { title: doc.name });
-    // Un site extérieur ne doit pas pouvoir remplacer la page du terminal. Un PDF ne s'affiche pas dans un cadre restreint.
+    // Un site extérieur ne doit pas pouvoir remplacer la page du terminal. Un PDF ne s'affiche pas dans un cadre
+    // restreint ; une page envoyée par l'enseignant l'est déjà par le relais.
     if (doc.url) {
       frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
       frame.referrerPolicy = "no-referrer";
@@ -38,7 +43,7 @@ export function setupReader(room, onClose, onRead) {
   }
 
   function label() {
-    const name = subject.length ? "le sujet" : "le cours";
+    const name = list()[0]?.id === SUBJECT || courses[0]?.subject ? "le sujet" : "le cours";
     $("course-open").textContent = `${panel.hidden ? "Voir" : "Fermer"} ${name}`;
   }
 
@@ -71,18 +76,17 @@ export function setupReader(room, onClose, onRead) {
 
   return {
     courses(next) {
-      courses = next;
+      const fresh = next.find((d) => d.subject && !courses.some((c) => c.id === d.id));
+      courses = [...next.filter((d) => d.subject), ...next.filter((d) => !d.subject)];
       refresh();
+      if (fresh) open(fresh);
     },
     subject(next) {
       if (JSON.stringify(next) === JSON.stringify(subject)) return;
       subject = next;
       if (shown?.id === SUBJECT) shown = null; // le texte a changé
       refresh();
-      if (!subject.length) return;
-      // Un sujet nouveau ou corrigé doit être vu : le panneau s'ouvre tout seul.
-      if (panel.hidden) toggle(true);
-      show(list()[0]);
+      if (subject.length) open(list()[0]); // un sujet nouveau ou corrigé doit être vu
     },
   };
 }

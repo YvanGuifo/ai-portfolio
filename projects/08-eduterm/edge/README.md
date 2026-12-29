@@ -42,10 +42,15 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   bloqué. Chaque écran affiche aussi le nombre de commandes et la dernière activité, mais pas de score.
 - **Écrire** à toute la classe ou à un seul étudiant (500 caractères au plus). Un absent voit les messages en se
   connectant (les 5 derniers). Les messages restent enregistrés avec la séance ; l'étudiant ne peut pas répondre.
-- **Cours** : jusqu'à 10 documents par séance, PDF (20 Mo chacun, 60 Mo en tout) ou page web en https. L'étudiant les
+- **Cours** : jusqu'à 10 documents par séance, fichier PDF, Markdown ou web (.html), 20 Mo
+  chacun et 60 Mo en tout, ou page web en https. L'étudiant les
   lit à côté de son terminal, dans un panneau dont il règle la taille. Un site qui refuse d'être intégré s'ouvre dans un
   onglet. Pendant un TP noté, le relais ne donne que les documents que l'enseignant a autorisés.
-- **Sujet** : une réserve de 10 exercices au plus, avec 1 à 10 variantes chacun. Chaque étudiant reçoit une variante par
+- **Sujet, un document pour toute la classe** : un fichier PDF, Markdown ou web (.html), ou une adresse https. Il s'ouvre seul à côté
+  du terminal, en séance libre ou pendant un TP noté, jamais les deux : un sujet de TP noté reste inconnu du navigateur de
+  l'étudiant avant le début, et disparaît à la fin. Un Markdown est mis en page à l'envoi (tableaux et code compris). Un
+  Markdown ou une page envoyée s'affiche sans aucun script. Ces documents comptent dans les 10 de la séance.
+- **Sujet, des exercices individualisés** : une réserve de 10 exercices au plus, avec 1 à 10 variantes chacun. Chaque étudiant reçoit une variante par
   exercice et ses propres valeurs, dans un panneau à côté de son terminal. Les variantes sont réparties également, et une
   valeur n'est redonnée dans la même variante que si toutes ont servi. Dans un énoncé ou une réponse, `{port:8000-8999}` tire un nombre,
   `{fruit:pomme|poire}` un mot, et `{port}` répète la valeur. Un exercice est montré en séance libre ou pendant un TP
@@ -147,6 +152,7 @@ node e2e/effacement.mjs          # suppression d'un étudiant et effacement auto
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
 node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
+node e2e/document.mjs            # document donné comme sujet : Markdown, page web, PDF (Chromium complet requis)
 node e2e/lecteur.mjs             # lecteur de TP : frise, vitesse, déplacement, exploration
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
@@ -158,6 +164,7 @@ Il faut un compte Cloudflare gratuit, puis :
 
 ```bash
 npx wrangler login
+npm ci
 npm run build
 npx wrangler deploy
 npx wrangler secret put CREATE_CODE   # le code demandé une fois, pour créer un compte enseignant
@@ -189,11 +196,14 @@ même image, et chaque construction en produit une nouvelle.
   sa page peut cacher ses sorties.
 - Les PDF s'affichent avec le lecteur du navigateur. Sans lecteur intégré (souvent sur téléphone), il reste « Ouvrir
   dans un onglet ». « Réutiliser » les recopie dans une autre séance.
+- Un fichier Markdown ou web est envoyé seul : ses images doivent être en https ou incluses dans le fichier, sinon EduTerm
+  prévient l'enseignant. Les formules LaTeX (`$x^2$`) d'un Markdown restent en texte brut : utiliser un PDF.
+- Le document donné comme sujet n'est pas copié dans l'export d'un étudiant, contrairement à ses exercices individualisés.
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
 - Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
 
 ## Licences
 
-v86 (BSD-2-Clause), xterm.js (MIT), polices Bodoni Moda et Hanken Grotesk (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
+v86 (BSD-2-Clause), xterm.js et markdown-it (MIT), polices Bodoni Moda et Hanken Grotesk (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
 les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`. Les paquets
 Ubuntu y sont listés avec leur version (`ubuntu-packages.json`) ; leurs sources sont sur archive.ubuntu.com.

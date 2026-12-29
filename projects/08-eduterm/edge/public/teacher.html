@@ -27,23 +27,35 @@
 <div class="actions"><button class="primary">Envoyer</button><button id="say-close" type="button">Annuler</button></div>
 </form></dialog>
 <dialog id="courses" aria-labelledby="c-title"><div class="card-head"><h2 id="c-title">Cours de la séance</h2><span class="grow"></span><button id="c-close">Fermer</button></div>
-<p id="c-none" class="dim">Aucun document pour l'instant.</p><ul id="c-list"></ul>
-<form><h3>Ajouter un document</h3>
-<label>Fichier PDF, 20 Mo au plus<input name="file" type="file" accept="application/pdf,.pdf"></label>
+<p id="c-none" class="dim">Aucun document pour l'instant.</p><ul id="c-list" class="documents"></ul>
+<form id="c-form"><h3>Ajouter un document</h3>
+<label>Fichier PDF, Markdown ou web (.html), 20 Mo au plus<input name="file" type="file" accept=".pdf,.md,.markdown,.html,.htm"></label>
 <label>Ou adresse web<input name="url" type="text" inputmode="url" placeholder="https://" maxlength="2000"></label>
 <label>Nom affiché aux étudiants, facultatif<input name="name" maxlength="80"></label>
 <label class="tick"><input name="exam" type="checkbox">Disponible aussi pendant un TP noté</label>
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
 <p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p></dialog>
-<dialog id="subject" aria-labelledby="s-title"><form novalidate><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
+<dialog id="subject" aria-labelledby="s-title"><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
+<p>Donne un document à toute la classe, des exercices différents à chacun, ou les deux.</p>
+<section class="part" aria-labelledby="d-title"><h3 id="d-title">Un document pour toute la classe</h3>
+<p id="d-none" class="dim">Aucun document pour l'instant.</p><ul id="d-list" class="documents"></ul>
+<form id="d-form">
+<label>Fichier PDF, Markdown ou web (.html), 20 Mo au plus<input name="file" type="file" accept=".pdf,.md,.markdown,.html,.htm"></label>
+<label>Ou adresse web<input name="url" type="text" inputmode="url" placeholder="https://" maxlength="2000"></label>
+<label>Nom affiché aux étudiants, facultatif<input name="name" maxlength="80"></label>
+<label>Quand le montrer<select name="exam"><option value="1">Pendant un TP noté</option><option value="0">En séance libre</option></select></label>
+<p id="d-state" role="status"></p><p id="d-error" class="error" role="alert"></p>
+<button id="d-add" class="primary">Ajouter ce document</button></form>
+<p class="dim">N'y mets pas le corrigé : l'étudiant reçoit le fichier entier. EduTerm cache le document avant le TP noté, mais une adresse web reste ouverte à tous ceux qui la connaissent.</p></section>
+<form id="s-form" class="part" novalidate><h3>Des exercices différents pour chacun</h3>
 <p>Chaque étudiant reçoit une variante de chaque exercice, avec ses propres valeurs. Les variantes sont réparties également dans la classe.</p>
 <details><summary>Écrire des valeurs qui changent</summary><p>Dans un énoncé ou une réponse, <code>{port:8000-8999}</code> tire un nombre et <code>{fruit:pomme|poire|cerise}</code> un mot. Ensuite, <code>{port}</code> répète la même valeur dans la même variante. Les accolades du shell, comme <code>${HOME}</code> ou <code>{1..5}</code>, restent telles quelles.</p></details>
 <div id="s-rows"></div>
 <button id="s-add" type="button">Ajouter un exercice</button>
 <ul id="s-check" class="list" aria-label="Contrôle du sujet"></ul>
 <p id="s-state" role="status"></p><p id="s-error" class="error" role="alert"></p>
-<div class="actions"><button id="s-save" class="primary">Enregistrer le sujet</button><button id="s-try" type="button">Voir trois exemples de tirage</button></div>
+<div class="actions"><button id="s-save" class="primary">Enregistrer les exercices</button><button id="s-try" type="button">Voir trois exemples de tirage</button></div>
 <div id="s-preview"></div>
 <p class="dim">Donne aux variantes d'un même exercice une difficulté proche. Dans l'étude de Chen, West et Zilles (2018), changer seulement les valeurs ne suffisait pas contre les fuites entre étudiants ; les auteurs conseillent 4 variantes par exercice, et jugent que 3 suffisent sans doute.</p>
 <p class="dim">Corriger un texte garde la variante et les valeurs déjà reçues. Retirer une variante en donne une autre aux étudiants concernés. Un sujet de TP noté ne change plus une fois reçu.</p>

@@ -1,6 +1,6 @@
 // Point d'entrée du relais : comptes de séance (cookies) et aiguillage vers la classe concernée.
 import { cleanLogin, validProof } from "../public/js/account.js";
-import { MAX_PDF, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
+import { HTML, MAX_FILE, PAGE_POLICY, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { cleanCode, validKeep, validMinutes, validStart } from "../public/js/journal.js";
 import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
@@ -168,12 +168,12 @@ export default {
 
     if (action === "course" && student) {
       if (request.method === "GET") {
-        const { data, status } = await target.course(teacherToken, readCookie(request, `s_${room}`), Number(student));
+        const { data, type, status } = await target.course(teacherToken, readCookie(request, `s_${room}`), Number(student));
         if (!data) return json({ error: "document indisponible" }, status);
         return new Response(data, {
           headers: {
-            "Content-Type": "application/pdf", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "frame-ancestors 'self'", "Cache-Control": "private, no-store",
+            "Content-Type": type ?? "application/pdf", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": type === HTML ? PAGE_POLICY : "frame-ancestors 'self'", "Cache-Control": "private, no-store",
           },
         });
       }
@@ -246,23 +246,29 @@ export default {
 };
 
 async function addCourse(request, target, token, url) {
-  if (request.headers.get("Content-Type") !== "application/pdf") {
+  const type = request.headers.get("Content-Type");
+  if (type !== "application/pdf" && type !== HTML) {
     const data = await body(request);
     const href = cleanUrl(data.url, url.host);
     if (!href) return { error: "adresse refusée : il faut un autre site, en https", status: 400 };
-    return target.addCourse(token, { name: cleanName(data.name) || new URL(href).hostname, url: href, embed: await embeddable(href, url.origin), exam: data.exam === true });
+    return target.addCourse(token, {
+      name: cleanName(data.name) || new URL(href).hostname, url: href, embed: await embeddable(href, url.origin),
+      exam: data.exam === true, subject: data.subject === true,
+    });
   }
   const size = Number(request.headers.get("Content-Length"));
-  if (!size || size > MAX_PDF) return { error: "le PDF doit peser 20 Mo au plus", status: 413 };
-  const pdf = await request.arrayBuffer();
-  if (pdf.byteLength > MAX_PDF || !isPdf(new Uint8Array(pdf))) return { error: "ce fichier n'est pas un PDF", status: 400 };
+  if (!size || size > MAX_FILE) return { error: "le fichier doit peser 20 Mo au plus", status: 413 };
+  const file = await request.arrayBuffer();
+  if (file.byteLength > MAX_FILE) return { error: "le fichier doit peser 20 Mo au plus", status: 413 };
+  if (type !== HTML && !isPdf(new Uint8Array(file))) return { error: "ce fichier n'est pas un PDF", status: 400 };
   let name = "";
   try {
     name = cleanName(decodeURIComponent(request.headers.get("X-Name") ?? ""));
   } catch {
     // nom illisible : nom par défaut
   }
-  return target.addCourse(token, { name: name || "Cours", pdf, embed: true, exam: request.headers.get("X-Exam") === "1" });
+  const on = (header) => request.headers.get(header) === "1";
+  return target.addCourse(token, { name: name || "Document", file, type, embed: true, exam: on("X-Exam"), subject: on("X-Subject") });
 }
 
 /** Sans réponse du site, on tente l'affichage : l'étudiant garde le lien vers un onglet. */
