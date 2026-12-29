@@ -8,6 +8,7 @@ let login = "";
 let rooms = [];
 let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 let edited = null; // séance modifiée, ou null pour une nouvelle
+let follows = false; // la nouvelle séance continue le travail de `origin`
 let origin = null; // séance ou modèle dont la nouvelle séance reprend les cours et la grille
 
 const format = (ts, options) => new Date(ts).toLocaleString("fr-FR", options);
@@ -96,7 +97,7 @@ function row(room, state) {
       }),
     );
   if (room.mine) actions.append(button("Modifier", () => edit(room)));
-  actions.append(button("Réutiliser", () => edit(null, room)));
+  actions.append(button("Séance suivante", () => edit(null, room, true)), button("Réutiliser", () => edit(null, room)));
   if (room.mine) actions.append(button("Partager", () => openShare(room)));
   if (!room.mine) actions.append(leaving(room));
   else if (state === "planned" && !room.students) actions.append(button("Annuler la séance", () => cancel(room)));
@@ -133,14 +134,15 @@ function row(room, state) {
 }
 
 /** Modifie `room`, ou crée une séance, vide ou à partir de `source`. */
-function edit(room, source = null) {
+function edit(room, source = null, next = false) {
   edited = room;
   origin = source;
+  follows = next;
   const known = room ?? source;
   form.reset();
   error.textContent = "";
-  $("edit-title").textContent = room ? `Modifier ${room.model ? "le modèle" : "la séance"}` : source ? `Réutiliser « ${source.title} »` : "Nouvelle séance";
-  $("as-model").hidden = !source || source.model;
+  $("edit-title").textContent = room ? `Modifier ${room.model ? "le modèle" : "la séance"}` : source ? next ? `Séance après « ${source.title} »` : `Réutiliser « ${source.title} »` : "Nouvelle séance";
+  $("as-model").hidden = !source || source.model || next;
   form.model.checked = Boolean(room?.model);
   form.title.value = known?.title ?? "";
   form.starts.value = local(room?.starts ?? Date.now());
@@ -153,7 +155,9 @@ function edit(room, source = null) {
 function end() {
   const model = form.model.checked;
   $("edit-start").hidden = $("edit-keep").hidden = $("edit-end").hidden = $("edit-erase").hidden = model;
-  $("edit-from").textContent = origin ? "Les cours et la grille de notation seront copiés, pas les étudiants ni leurs travaux." : "";
+  $("edit-from").textContent = !origin ? "" : follows
+    ? "Pour le même groupe : chaque étudiant retrouve ses fichiers avec son code de reprise. Les cours et la grille sont copiés. Un TP noté part toujours d'une machine neuve."
+    : "Pour un autre groupe : les cours et la grille de notation seront copiés, pas les étudiants ni leurs travaux.";
   const starts = Date.parse(form.starts.value);
   const minutes = form.minutes.valueAsNumber;
   $("edit-end").textContent = starts && validMinutes(minutes)
@@ -185,7 +189,7 @@ function askRemoval(room) {
   $("r-count").textContent = room.model
     ? "Ses cours et sa grille seront effacés. Les séances déjà créées à partir de ce modèle ne changent pas."
     : room.students
-    ? `${plural(room.students, "étudiant")} : nom, matricule, présence, touches, commandes, fichiers remis, messages, notes et commentaires seront effacés, avec les cours de la séance.`
+    ? `${plural(room.students, "étudiant")} : nom, matricule, présence, touches, commandes, fichiers remis, messages, notes et commentaires seront effacés, avec les cours de la séance. Une séance suivante ne pourra plus y reprendre leurs fichiers.`
     : "Aucun étudiant n'a rejoint cette séance. Ses cours seront effacés.";
   $("r-online").textContent = room.online ? `Étudiants en ligne : ${room.online}. Leur terminal s'arrêtera aussitôt.` : "";
   $("r-open").href = `/teacher?c=${room.id}`;
@@ -254,7 +258,7 @@ form.addEventListener("submit", async (event) => {
   const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null };
   try {
     if (edited) await post(`/api/rooms/${edited.id}/plan`, data);
-    else await post("/api/rooms", { ...data, from: origin?.id ?? null, model: form.model.checked });
+    else await post("/api/rooms", { ...data, from: origin?.id ?? null, model: form.model.checked, follow: follows });
     $("edit").close();
     await load();
   } catch (e) {

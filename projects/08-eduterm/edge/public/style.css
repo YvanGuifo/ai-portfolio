@@ -74,6 +74,9 @@ progress::-moz-progress-bar { background: var(--coral); }
 .who span { color: var(--dim); }
 .student main { display: grid; justify-items: center; gap: .75rem; padding: 1rem var(--gutter); }
 .student .banner { width: 100%; max-width: 78rem; }
+.keep { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; width: 100%; max-width: 78rem; }
+.keep p { flex: 1 1 24rem; }
+#code { font: 600 1.1rem ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .student .window { max-width: 100%; }
 .student .desk { display: flex; gap: 1rem; justify-content: center; width: 100%; }
 #course { display: flex; flex-direction: column; gap: .5rem; width: 42%; min-width: 18rem; max-width: 70%; resize: horizontal; overflow: hidden; }
@@ -124,9 +127,9 @@ progress::-moz-progress-bar { background: var(--coral); }
 .card .term { padding: 6px; overflow: hidden; }
 .card button { min-height: 40px; padding: .35rem .8rem; font-size: .95rem; }
 .card .last { min-height: 1.5em; font: .875rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card:not(.open) .details { display: none; }
+.card:not(.open) .details, .card:not(.open) .resume { display: none; }
 .card.open { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); align-items: start; }
-.card.open > .card-head, .card.open > .actions, .card.open > .last { grid-column: 1 / -1; }
+.card.open > .card-head, .card.open > .actions, .card.open > .resume, .card.open > .last { grid-column: 1 / -1; }
 .details { display: grid; gap: 1.25rem; }
 .details h2 { font: 600 1rem "Hanken Grotesk", system-ui, sans-serif; margin-bottom: .4rem; }
 .list { max-height: 15rem; overflow: auto; padding-left: 1.3rem; font-size: .95rem; }

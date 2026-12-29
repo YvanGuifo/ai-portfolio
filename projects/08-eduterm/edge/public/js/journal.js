@@ -228,6 +228,17 @@ export function attention({ online, submitted, last, fails }, now) {
 /** Début d'une séance : une date en millisecondes, au plus deux ans à l'avance. */
 export const validStart = (ts, now = Date.now()) => Number.isInteger(ts) && ts > 0 && ts < now + 2 * 366 * 86_400_000;
 
+/** Dossier personnel gardé pour la séance suivante, une fois compressé. */
+export const MAX_HOME = 1_000_000;
+
+/** Code de reprise tel que l'étudiant le tape : majuscules, espaces et tirets sont acceptés. */
+export const cleanCode = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20);
+export const showCode = (code) => code.match(/.{1,5}/g).join("-");
+
+/** Faut-il enregistrer le dossier ? Après une pause dans la frappe, ou toutes les 2 minutes sans pause. */
+export const homeDue = ({ dirty, touched, homeAt }, now) =>
+  dirty && ((now - touched > 4000 && now - homeAt > 45_000) || now - homeAt > 120_000);
+
 const DAY = 86_400_000;
 
 /** Durées de conservation proposées, en jours. Sans durée (null), rien ne s'efface tout seul. */

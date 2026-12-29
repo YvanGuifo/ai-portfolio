@@ -40,6 +40,22 @@ async function initialState() {
   return state;
 }
 
+// Le « tar » de BusyBox oublie les droits d'un dossier qu'il a déjà créé pour un fichier : on les remet ensuite.
+const MODES = [
+  "cd /home/etudiant",
+  "tar -tvf /tmp/reprise.tar | grep ^d | while IFS= read -r line; do",
+  "mode=$(echo \"$line\" | cut -c2-10 | sed 's/^\\(...\\)\\(...\\)\\(...\\)$/u=\\1,g=\\2,o=\\3/; s/t$/x,+t/; s/T$/,+t/; s/s/xs/g; s/S/s/g; s/-//g')",
+  'chmod "$mode" "${line#*:*:?? }"',
+  "done",
+].join("\n");
+
+/** Fichiers repris de la séance précédente, compressés. `who` : « me », ou le numéro d'un étudiant pour l'enseignant. */
+export async function startFiles(room, who) {
+  const response = await fetch(`/api/rooms/${room}/start/${who}`);
+  if (!response.ok) throw new Error("le travail de la séance précédente n'a pas pu être lu");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 async function* streamOf(body) {
   const reader = body.getReader();
   for (;;) {
@@ -70,8 +86,8 @@ export class Machine {
     });
   }
 
-  /** Démarre depuis l'image commune, à l'heure de début fixée par le relais. */
-  async start(startMs) {
+  /** Démarre depuis l'image commune, à l'heure de début fixée par le relais, avec les fichiers repris s'il y en a. */
+  async start(startMs, home = null) {
     this.#vm = new V86({
       ...MACHINE,
       wasm_path: "/vendor/v86/v86.wasm",
@@ -85,6 +101,7 @@ export class Machine {
     });
     await this.#vm.run();
     await this.admin(`date -s @${Math.floor(startMs / 1000)} >/dev/null`);
+    if (home) await this.#unpack(home);
     this.#vm.serial_send_bytes(0, new TextEncoder().encode("\f")); // réaffiche l'invite
     const end = performance.now() + 5000;
     while (this.tracker.bytes === 0 && performance.now() < end) await sleep(10);
@@ -141,6 +158,33 @@ export class Machine {
         'echo "$(printf %s "$f" | base64 -w0) $(base64 -w0 "$f")"; done | gzip | base64 -w0; echo',
     );
     return Uint8Array.from(atob(text.trim()), (c) => c.charCodeAt(0));
+  }
+
+  /**
+   * Dossier personnel avec ses droits, pour la séance suivante (sans les fichiers de plus de 1 Mo, comptés dans
+   * `skipped`). Le compteur de processus est remis à sa place : la relecture, qui n'enregistre rien, donne ainsi les
+   * mêmes numéros (« kill 480 »).
+   */
+  async home() {
+    const kept = "! -name .bash_history ! -name .viminfo";
+    const text = await this.admin(
+      "last=$(($(cat /proc/sys/kernel/ns_last_pid) - 1)); cd /home/etudiant && find . -type f -size +1024k | wc -l && " +
+        `{ find . \\( -type f ! -size +1024k -o -type l \\) ${kept} | sort; find . -type d | sort -r; } | ` +
+        "tar -cf - --no-recursion -T - 2>/dev/null | gzip -n | base64 -w0; echo; echo $last >/proc/sys/kernel/ns_last_pid",
+    );
+    const [skipped, data] = text.trim().split(/\s+/);
+    return { skipped: Number(skipped), data: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) };
+  }
+
+  /** L'archive vient d'un navigateur : elle est ouverte avec les droits de l'étudiant, jamais ceux de l'administrateur. */
+  async #unpack(home) {
+    const step = 2400; // une ligne de console est limitée à 4 095 caractères
+    for (let at = 0; at < home.length; at += step)
+      await this.admin(`printf %s ${btoa(String.fromCharCode(...home.subarray(at, at + step)))} >>/tmp/reprise`);
+    await this.admin("base64 -d /tmp/reprise | gunzip >/tmp/reprise.tar; chmod 644 /tmp/reprise.tar");
+    const done = await this.admin("su -s /bin/sh etudiant -c 'tar -xf /tmp/reprise.tar -C /home/etudiant' >/dev/null 2>&1; echo $?");
+    await this.admin(`echo ${btoa(MODES)} | base64 -d >/tmp/droits; su -s /bin/sh etudiant /tmp/droits; rm -f /tmp/reprise /tmp/reprise.tar /tmp/droits`);
+    if (done.trim() !== "0") throw new Error("les fichiers de la séance précédente sont illisibles");
   }
 
   /**
