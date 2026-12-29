@@ -1,27 +1,18 @@
 // Point d'entrée du relais : comptes de séance (cookies) et aiguillage vers la classe concernée.
-import { hashToken } from "./room.js";
+import { cleanLogin, validProof } from "../public/js/account.js";
+import { validMinutes, validStart } from "../public/js/journal.js";
+import { hashToken, randomText, sameSecret } from "./secrets.js";
+export { Account } from "./account.js";
 export { Room } from "./room.js";
 export { Teacher } from "./teacher.js";
-import { validMinutes, validStart } from "../public/js/journal.js";
 
-const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 const json = (body, status = 200, cookies = []) =>
   Response.json(body, { status, headers: [["Cache-Control", "no-store"], ...cookies.map((c) => ["Set-Cookie", c])] });
-
-const randomText = (length) =>
-  Array.from(crypto.getRandomValues(new Uint8Array(length)), (b) => ALPHABET[b % ALPHABET.length]).join("");
-
-export async function sameSecret(a, b) {
-  const hash = (v) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
-  const [x, y] = (await Promise.all([hash(a), hash(b)])).map((h) => new Uint8Array(h));
-  return x.reduce((diff, byte, i) => diff | (byte ^ y[i]), 0) === 0;
-}
 
 const DAY = 86_400;
 const cookie = (name, value, age = 30 * DAY) =>
   `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
-// 400 jours est le maximum accepté par les navigateurs ; renouvelé à chaque visite de « Mes séances ».
-const teacherCookie = (token) => cookie("teacher", token, 400 * DAY);
+const accountCookie = (session, login) => cookie("account", `${session}.${encodeURIComponent(login)}`);
 
 function readCookie(request, name) {
   const found = (request.headers.get("Cookie") ?? "").split("; ").find((c) => c.startsWith(`${name}=`));
@@ -42,30 +33,32 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const [, , resource, room, action, student, kind] = url.pathname.split("/");
-    if (resource !== "rooms") return json({ error: "introuvable" }, 404);
-
     if (request.method === "POST" && request.headers.get("X-Requested-With") !== "eduterm")
       return json({ error: "requête refusée" }, 403);
 
-    if (!room && request.method === "GET") return sessions(request, env);
+    if (resource === "account") return accounts(request, env, room);
+    if (resource !== "rooms") return json({ error: "introuvable" }, 404);
+
     if (!room) {
+      const token = await owner(request, env, true);
+      if (!token) return json({ error: "connecte-toi d'abord" }, 401);
+      if (request.method === "GET") {
+        const { session, login } = readSession(request);
+        return json({ now: Date.now(), login, rooms: await (await space(env, token)).list(token) }, 200, [accountCookie(session, login)]);
+      }
       if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
-      if (!env.CREATE_CODE || env.CREATE_CODE.length < 12)
-        return json({ error: "CREATE_CODE absent ou trop court (12 caractères minimum)" }, 503);
-      const { code, title, starts = Date.now(), minutes = 120 } = await body(request);
-      if (typeof code !== "string" || !(await sameSecret(code, env.CREATE_CODE)))
-        return json({ error: "code enseignant incorrect" }, 403);
+      const { title, starts = Date.now(), minutes = 120 } = await body(request);
       if (!validStart(starts) || !validMinutes(minutes)) return json({ error: "date ou durée invalide" }, 400);
       const id = randomText(10);
-      const token = readCookie(request, "teacher") || randomText(40);
       await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000);
       await (await space(env, token)).add(id);
-      return json({ room: id }, 201, [teacherCookie(token)]);
+      return json({ room: id }, 201);
     }
 
     if (!/^[a-z0-9]{10}$/.test(room)) return json({ error: "classe introuvable" }, 404);
     const target = stub(env, room);
-    const teacherToken = readCookie(request, `t_${room}`) || readCookie(request, "teacher");
+    // Les étudiants n'ont pas de cookie de compte : aucune lecture de plus pour eux.
+    const teacherToken = (await owner(request, env)) || readCookie(request, `t_${room}`) || readCookie(request, "teacher");
 
     if (request.method === "POST" && action === "plan") {
       const { title, starts, minutes } = await body(request);
@@ -131,22 +124,76 @@ const space = async (env, token) => env.TEACHERS.get(env.TEACHERS.idFromName(awa
 const cleanTitle = (title) => String(title ?? "").trim().slice(0, 80) || "Séance";
 const imageId = async (env, url) => (await (await env.ASSETS.fetch(new URL("/image/image.json", url))).json()).id;
 
-/** Les séances de l'enseignant qui utilise ce navigateur. */
-async function sessions(request, env) {
-  // Avant « Mes séances », chaque classe avait son propre cookie : on la rattache à l'espace de l'enseignant.
-  const former = [...(request.headers.get("Cookie") ?? "").matchAll(/(?:^|; )t_([a-z0-9]{10})=([^;]+)/g)].sort();
-  let token = readCookie(request, "teacher");
-  if (!token && !former.length) return json({ now: Date.now(), rooms: [] });
-  // Sans espace existant, on reprend un ancien jeton : si la réponse se perd, l'essai suivant retombe sur le même.
-  token ||= former[0][2];
+const account = (env, login) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(login));
+
+/** Cookie du compte : « session.identifiant ». */
+function readSession(request) {
+  const [session, name = ""] = readCookie(request, "account").split(/\.(.*)/s);
+  try {
+    return { session, login: cleanLogin(decodeURIComponent(name)) };
+  } catch {
+    return { session: "", login: null };
+  }
+}
+
+/** Jeton qui ouvre les séances du compte connecté, ou null. */
+async function owner(request, env, renew = false) {
+  const { session, login } = readSession(request);
+  return session && login ? account(env, login).whois(session, renew) : null;
+}
+
+// Avant les comptes, les séances étaient liées au navigateur par un cookie commun, ou un par classe.
+const formerRooms = (request) => [...(request.headers.get("Cookie") ?? "").matchAll(/(?:^|; )t_([a-z0-9]{10})=([^;]+)/g)];
+const hasFormer = (request) => Boolean(readCookie(request, "teacher") || formerRooms(request).length);
+
+/** Rattache au compte les séances de ce navigateur. Peut être refait sans risque si la réponse se perd. */
+async function attach(request, env, token) {
   const mine = await space(env, token);
-  for (const [, id, old] of former)
-    if (await stub(env, id).owns(old)) {
+  const former = formerRooms(request).map(([, id, old]) => [id, old]);
+  const old = readCookie(request, "teacher");
+  if (old) for (const id of await (await space(env, old)).ids()) former.push([id, old]);
+  for (const [id, key] of former)
+    if (await stub(env, id).owns(key)) {
       await mine.add(id);
-      await stub(env, id).adopt(old, token);
+      await stub(env, id).adopt(key, token);
     }
-  return json({ now: Date.now(), rooms: await mine.list(token) }, 200, [
-    teacherCookie(token),
-    ...former.map(([, id]) => cookie(`t_${id}`, "", 0)),
+}
+
+async function accounts(request, env, action) {
+  const { session, login: current } = readSession(request);
+  if (request.method === "GET" && !action) {
+    if (await owner(request, env)) return json({ login: current });
+    return json({ error: "non connecté", former: hasFormer(request) }, 401);
+  }
+  if (request.method !== "POST") return json({ error: "introuvable" }, 404);
+  if (action === "logout") {
+    if (session && current) await account(env, current).logout(session);
+    return json({}, 200, [cookie("account", "", 0)]);
+  }
+
+  const data = await body(request);
+  const login = action === "password" ? current : cleanLogin(data.login);
+  if (!login) return json({ error: "identifiant : 3 à 60 lettres, chiffres, points ou tirets, sans espace" }, 400);
+  if (!validProof(data.proof)) return json({ error: "mot de passe invalide" }, 400);
+  let result;
+  if (action === "register") {
+    if (!env.CREATE_CODE || env.CREATE_CODE.length < 12)
+      return json({ error: "CREATE_CODE absent ou trop court (12 caractères minimum)" }, 503);
+    if (typeof data.code !== "string" || !(await sameSecret(data.code, env.CREATE_CODE)))
+      return json({ error: "code enseignant incorrect" }, 403);
+    result = await account(env, login).register(data.proof);
+  } else if (action === "login") result = await account(env, login).login(data.proof);
+  else if (action === "reset") result = await account(env, login).reset(String(data.rescue ?? "").replace(/[\s-]/g, "").toLowerCase(), data.proof);
+  else if (action === "password") {
+    if (!validProof(data.next)) return json({ error: "mot de passe invalide" }, 400);
+    result = await account(env, login).password(session, data.proof, data.next);
+  } else return json({ error: "introuvable" }, 404);
+
+  if (result.error) return json({ error: result.error }, result.status);
+  await attach(request, env, result.token);
+  return json({ login, rescue: result.rescue }, 200, [
+    accountCookie(result.session, login),
+    cookie("teacher", "", 0),
+    ...formerRooms(request).map(([, id]) => cookie(`t_${id}`, "", 0)),
   ]);
 }

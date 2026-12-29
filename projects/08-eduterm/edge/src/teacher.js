@@ -13,13 +13,16 @@ export class Teacher extends DurableObject {
     this.ctx.storage.sql.exec("DELETE FROM rooms WHERE id = ?", room);
   }
 
-  async list(token) {
+  ids(limit = -1) {
     const { sql } = this.ctx.storage;
     if (!sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'rooms'").toArray().length) return [];
-    const ids = sql.exec("SELECT id FROM rooms ORDER BY added DESC LIMIT ?", MAX_LISTED).toArray();
+    return sql.exec("SELECT id FROM rooms ORDER BY added DESC LIMIT ?", limit).toArray().map((r) => r.id);
+  }
+
+  async list(token) {
     const { ROOMS } = this.env;
     const rooms = await Promise.all(
-      ids.map(async ({ id }) => {
+      this.ids(MAX_LISTED).map(async (id) => {
         const summary = await ROOMS.get(ROOMS.idFromName(id)).summary(token);
         return summary && { id, ...summary };
       }),

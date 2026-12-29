@@ -4,6 +4,7 @@
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
 import { isPaste, validEvents, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { hashToken } from "./secrets.js";
 
 const MAX_STUDENTS = 80;
 const MAX_MESSAGE = 256 * 1024;
@@ -11,11 +12,6 @@ const LATE_MS = 30_000;
 const AFTER_END_MS = 5000; // temps que le signal de fin arrive chez l'étudiant
 const MAX_WORK = 1_900_000; // une valeur SQLite est limitée à 2 Mo
 const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le TP après la fin
-
-export const hashToken = async (token) =>
-  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 
 const VISITS_AND_WORKS = `
   CREATE TABLE visits (id INTEGER PRIMARY KEY, student INTEGER, came INTEGER, gone INTEGER);

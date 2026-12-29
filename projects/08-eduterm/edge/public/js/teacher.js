@@ -16,6 +16,11 @@ $("copy").addEventListener("click", async () => {
   $("copy").textContent = "Lien copié";
 });
 
+// Lien ouvert sur un ordinateur où l'enseignant n'est pas encore connecté.
+fetch("/api/account").then(async (r) => {
+  if (r.status === 401 && !(await r.json()).former) location.replace("/#enseignant");
+});
+
 const link = connect(`/api/rooms/${room}/ws/teacher`, {
   onState(state) {
     showState(state);

@@ -1,8 +1,10 @@
+import { prove } from "./account.js";
 import { sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
 
 const form = $("edit").querySelector("form");
 const error = form.querySelector(".error");
+let login = "";
 let rooms = [];
 let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 let edited = null; // séance modifiée, ou null pour une nouvelle
@@ -16,8 +18,11 @@ const local = (ts) => new Date(ts - new Date(ts).getTimezoneOffset() * 60_000).t
 async function load() {
   try {
     const response = await fetch("/api/rooms");
+    if (response.status === 401) return location.replace("/#enseignant");
     if (!response.ok) throw new Error();
     const list = await response.json();
+    login = list.login;
+    $("login").textContent = login;
     rooms = list.rooms;
     shift = list.now - Date.now();
     $("problem").textContent = "";
@@ -94,8 +99,6 @@ function edit(room) {
   form.title.value = room?.title ?? "";
   form.starts.value = local(room?.starts ?? Date.now());
   form.minutes.value = room?.until ? Math.round((room.until - room.starts) / 60_000) : 120;
-  $("code-field").hidden = Boolean(room);
-  form.code.required = !room;
   end();
   $("edit").showModal();
 }
@@ -125,7 +128,7 @@ form.addEventListener("submit", async (event) => {
   const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber };
   try {
     if (edited) await post(`/api/rooms/${edited.id}/plan`, data);
-    else await post("/api/rooms", { ...data, code: form.code.value });
+    else await post("/api/rooms", data);
     $("edit").close();
     await load();
   } catch (e) {
@@ -134,6 +137,31 @@ form.addEventListener("submit", async (event) => {
 });
 $("new").addEventListener("click", () => edit(null));
 $("edit-close").addEventListener("click", () => $("edit").close());
+
+const secret = $("secret").querySelector("form");
+$("password").addEventListener("click", () => {
+  secret.reset();
+  secret.login.value = login;
+  secret.querySelector(".error").textContent = "";
+  $("secret").showModal();
+});
+$("secret-close").addEventListener("click", () => $("secret").close());
+secret.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const problem = secret.querySelector(".error");
+  problem.textContent = "";
+  try {
+    const [proof, next] = await Promise.all([prove(login, secret.old.value), prove(login, secret.next.value)]);
+    await post("/api/account/password", { proof, next });
+    $("secret").close();
+  } catch (e) {
+    problem.textContent = e.message;
+  }
+});
+$("logout").addEventListener("click", async () => {
+  await post("/api/account/logout", {}).catch(() => {});
+  location.href = "/";
+});
 
 // Chaque lecture interroge toutes les séances : on recharge au retour sur l'onglet, et l'horloge suffit entre-temps.
 document.addEventListener("visibilitychange", () => document.hidden || load());

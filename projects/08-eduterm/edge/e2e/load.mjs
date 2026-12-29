@@ -3,10 +3,10 @@
 // À lancer en ligne avec modération : chaque message entame le quota gratuit du jour.
 const [count = 40, seconds = 30, base = "http://localhost:8787"] = process.argv.slice(2);
 const headers = { "Content-Type": "application/json", "X-Requested-With": "eduterm" };
-const post = async (path, body) => {
-  const r = await fetch(base + path, { method: "POST", headers, body: JSON.stringify(body) });
+const post = async (path, body, cookie = "") => {
+  const r = await fetch(base + path, { method: "POST", headers: { ...headers, Cookie: cookie }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`${path} : ${r.status} ${await r.text()}`);
-  return { data: await r.json(), cookie: r.headers.get("set-cookie").split(";")[0] };
+  return { data: await r.json(), cookie: (r.headers.get("set-cookie") ?? "").split(";")[0] };
 };
 const open = (path, cookie) =>
   new Promise((resolve, reject) => {
@@ -16,7 +16,9 @@ const open = (path, cookie) =>
     ws.onerror = () => reject(new Error(`connexion refusée : ${path}`));
   });
 
-const room = await post("/api/rooms", { title: "Charge", code: process.env.CREATE_CODE });
+const login = `charge-${Date.now()}`;
+const signed = await post("/api/account/register", { login, proof: "0".repeat(64), code: process.env.CREATE_CODE });
+const room = { ...(await post("/api/rooms", { title: "Charge" }, signed.cookie)), cookie: signed.cookie };
 const id = room.data.room;
 const teacher = await open(`/api/rooms/${id}/ws/teacher`, room.cookie);
 const delays = [];
