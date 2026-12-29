@@ -3,6 +3,7 @@ import { cleanLogin, validProof } from "../public/js/account.js";
 import { MAX_PDF, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { cleanCode, validKeep, validMinutes, validStart } from "../public/js/journal.js";
+import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
 export { Room } from "./room.js";
@@ -179,6 +180,18 @@ export default {
       const { exam, remove } = await body(request);
       const done = await target.changeCourse(teacherToken, Number(student), { exam: exam === true, remove: remove === true });
       return done ? json({}) : json({ error: "accès refusé" }, 403);
+    }
+
+    if (action === "subject" && !student) {
+      if (request.method === "GET") {
+        const reserve = await target.subject(teacherToken);
+        return reserve ? json({ reserve }) : json({ error: "accès refusé" }, 403);
+      }
+      if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
+      if (!(await target.owns(teacherToken))) return json({ error: "accès refusé" }, 403);
+      const { reserve, error } = checkReserve((await body(request, MAX_RESERVE)).reserve);
+      if (error) return json({ error }, 400);
+      return (await target.saveSubject(teacherToken, reserve)) ? json({}) : json({ error: "accès refusé" }, 403);
     }
 
     if (action === "grades" && !student) {
