@@ -58,6 +58,10 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Vérifier** : son navigateur rejoue les touches de l'étudiant dans la même machine Linux, puis
   compare les commandes et les fichiers. Le résultat à noter est celui de cette relecture.
 
+- **Revoir** : après « Vérifier », le travail se relit comme un film, de × 1 à × 30, avec une frise et une liste cliquable :
+  collages, pauses d'une minute ou plus, alertes, sorties de page, commandes en échec et prises en main. Le film vient de la
+  relecture, pas de l'écran déclaré par l'étudiant ; les heures, elles, viennent de son navigateur. Les attentes sont
+  abrégées. Un collage ou une pause n'est pas une preuve de triche. À la fin du film, le terminal est celui de la machine.
 - **Noter** : la fiche d'un étudiant s'ouvre à côté de son travail, que l'enseignant peut vérifier et explorer.
   Chaque critère reçoit un niveau de 0 à 3 et vaut points × niveau / 3. Rien n'est noté automatiquement, et la note
   n'apparaît que si tous les critères sont remplis. La fiche s'enregistre au fil de la saisie.
@@ -125,6 +129,7 @@ node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
+node e2e/lecteur.mjs             # lecteur de TP : frise, vitesse, déplacement, exploration
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```

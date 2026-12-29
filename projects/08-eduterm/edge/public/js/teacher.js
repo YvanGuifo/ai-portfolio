@@ -4,6 +4,7 @@ import { attention, cleanMessage, compareCommands, compareFiles, failures, forma
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
+import { setupPlayer } from "./player.js";
 import { $, connect, countdown, el, post, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
@@ -459,7 +460,7 @@ async function review(card) {
   await closeVerify();
   if (reviewed !== card) return;
   $("v-title").textContent = `Travail : ${card.name}`;
-  $("v-status").textContent = "Lance la vérification pour rejouer ses touches et explorer sa machine.";
+  $("v-status").textContent = "Lance la vérification pour rejouer ses touches, revoir son travail et explorer sa machine.";
   $("v-run").hidden = false;
   $("v-save").hidden = true;
   $("v-list").replaceChildren();
@@ -487,16 +488,30 @@ async function verify(card) {
     if (current !== check) return;
     const term = terminal($("v-term"), () => ({ width: $("v-term").clientWidth - 20, max: 15 }));
     const shown = [];
+    const film = { start: log.start, events: log.events, outputs: [], commands: [], alerts: log.alerts };
+    let key = -1; // dernière touche rejouée, et son heure
+    let sent = 0;
+    const moment = () => ({ key, after: key < 0 ? 0 : performance.now() - sent });
     check.machine = new Machine({
       onOutput(bytes) {
+        if (check.player) return check.player.output(bytes);
         term.write(bytes);
         shown.push(bytes);
+        film.outputs.push({ ...moment(), bytes });
       },
+      onCommand: ({ cmd, code }) => check.player || film.commands.push({ ...moment(), cmd, code }),
     });
     await check.machine.start(log.start, log.resumed ? await startFiles(room, card.id) : null);
     const missed = await check.machine.replay(
       log.events,
-      { until: log.final, onProgress: (p) => status(`Relecture : ${Math.round(p * 100)} %`) },
+      {
+        until: log.final,
+        onKey(i) {
+          key = i;
+          sent = performance.now();
+        },
+        onProgress: (p) => status(`Relecture : ${Math.round(p * 100)} %`),
+      },
     );
     const files = await check.machine.fingerprint();
     if (current !== check) return;
@@ -510,8 +525,8 @@ async function verify(card) {
     if (!log.files) line("TP pas encore rendu : seules les commandes sont comparées, et les plus récentes peuvent manquer.");
     status(
       differences
-        ? "Écart trouvé. C'est un signal à examiner, pas une preuve de triche. Le terminal ci-dessous contient le résultat recalculé."
-        : "Conforme : la relecture redonne les mêmes fichiers et les mêmes commandes. Le terminal ci-dessous contient ce résultat, tu peux l'explorer.",
+        ? "Écart trouvé. C'est un signal à examiner, pas une preuve de triche. Le film ci-dessous montre le travail recalculé."
+        : "Conforme : la relecture redonne les mêmes fichiers et les mêmes commandes. Tu peux revoir le travail ci-dessous.",
     );
     $("v-status").dataset.result = differences ? "ecart" : "conforme";
     if (log.files) await post(`/api/rooms/${room}/check/${card.id}`, { run: log.run, result: differences ? "ecart" : "conforme" }).catch(() => line("Ce résultat n'a pas pu être enregistré dans le tableau des notes."));
@@ -521,15 +536,16 @@ async function verify(card) {
     const commands = [...check.machine.commands];
     $("v-save").onclick = () => exportReplay({ id: card.id, ...log }, commands, ...work);
     $("v-save").hidden = false;
-    term.onData((data) => check.machine.send(data));
+    check.player = setupPlayer(term, film, (data) => check.machine.send(data));
   } catch (error) {
     status(`Vérification impossible : ${error.message}`);
   }
 }
 
 async function closeVerify() {
-  const { machine } = current ?? {};
+  const { machine, player } = current ?? {};
   current = null;
+  player?.stop();
   delete $("v-status").dataset.result;
   await machine?.destroy();
 }

@@ -37,7 +37,7 @@ async function shows(page, text) {
   }
   throw new Error(`« ${text} » absent de l'écran :\n${await screen(page)}`);
 }
-const booted = (page) => page.waitForFunction(() => document.getElementById("boot").classList.contains("done"));
+const booted = (page) => page.waitForFunction(() => document.getElementById("boot")?.classList.contains("done"));
 async function type(page, line) {
   await page.locator("#term .xterm-helper-textarea").focus();
   await page.keyboard.type(`${line}\n`, { delay: 20 });

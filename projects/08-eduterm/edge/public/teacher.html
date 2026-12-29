@@ -48,7 +48,16 @@
 <dialog id="attendance" aria-labelledby="a-title"><div class="card-head"><h2 id="a-title">Liste de présence</h2><span class="grow"></span><button id="a-save" class="primary">Exporter en CSV</button><button id="a-close">Fermer</button></div>
 <div class="table"><table><thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Arrivée</th><th scope="col">Départ</th><th scope="col">Connecté</th><th scope="col">TP noté</th></tr></thead><tbody id="a-rows"></tbody></table></div>
 <p class="dim">Le nom et le matricule sont déclarés par l'étudiant, ils ne sont pas vérifiés. Un étudiant qui n'est jamais venu n'apparaît pas.</p></dialog>
-<dialog id="verify" aria-labelledby="v-title"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-run">Vérifier ce travail</button><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><div class="review"><div class="replay"><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div></div>
+<dialog id="verify" aria-labelledby="v-title"><div class="card-head"><h2 id="v-title"></h2><span class="grow"></span><button id="v-run">Vérifier ce travail</button><button id="v-save" hidden>Exporter cette relecture</button><button id="v-close">Fermer</button></div><div class="review"><div class="replay"><p id="v-status" role="status"></p><ul id="v-list" class="list"></ul><div class="window"><div id="v-term" class="term"></div></div>
+<section id="player" aria-label="Lecteur du TP" hidden>
+<div class="controls"><button id="p-play" type="button" class="primary">Lire</button><label>Vitesse<select id="p-speed"><option value="1">× 1</option><option value="2">× 2</option><option value="5" selected>× 5</option><option value="10">× 10</option><option value="30">× 30</option></select></label><span id="p-time"></span></div>
+<div class="timeline"><div id="p-track" aria-hidden="true"></div><input id="p-range" type="range" min="0" step="1" aria-label="Position dans le TP"></div>
+<p id="p-now" class="dim"></p>
+<ul class="legend" aria-hidden="true"><li data-kind="collage">Collage</li><li data-kind="pause">Pause d'une minute ou plus</li><li data-kind="alerte">Alerte ou sortie de page</li><li data-kind="échec">Commande en échec</li><li data-kind="enseignant">Ta prise en main</li></ul>
+<h3>Moments du TP</h3>
+<ol id="p-marks"></ol>
+<p class="dim">Pendant la lecture, une attente de plus de 2 secondes est abrégée. Sur la frise, une pause occupe une minute au plus. Les heures viennent du navigateur de l'étudiant. Un collage ou une pause n'est pas une preuve de triche.</p>
+</section></div>
 <div><p id="m-problem" class="error" role="alert"></p><form id="mark" hidden>
 <p class="big" id="m-total" role="status"></p><p id="m-zones" class="dim"></p>
 <div id="m-criteria"></div>
