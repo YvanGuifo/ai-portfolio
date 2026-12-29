@@ -25,6 +25,10 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Effacement automatique**, au choix pour chaque séance : jamais (réglage de départ), ou 30, 90, 180 ou 365 jours après
   la fin prévue, et au plus tôt 24 h après le réglage. La date s'affiche dans la liste, en rouge les 7 derniers jours ;
   aucun courriel ne prévient. Si un étudiant est connecté ou un TP noté en cours, l'effacement attend un jour de plus.
+- **Séance suivante** pour le même groupe : chaque étudiant retrouve ses fichiers et leurs droits dans un Linux neuf, même
+  sur un autre ordinateur, avec son matricule et son code de reprise (affiché sous son terminal ; l'enseignant le voit en
+  agrandissant l'écran de l'étudiant). Un absent reprend son travail d'avant. Un TP noté part toujours d'une machine vide,
+  et son contenu n'est jamais repris.
 - **Réutiliser** une séance pour un autre groupe : cours, grille et durée sont copiés, jamais les étudiants ni leurs
   travaux. « Garder comme modèle » en fait un modèle sans date, qui reste après la suppression ou l'effacement de la
   séance d'origine. Chaque copie est indépendante : changer le modèle ne change pas les séances déjà créées.
@@ -96,6 +100,15 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
 - Toute personne qui a le code enseignant peut créer un compte ; elle ne voit que ses propres séances et celles qu'on partage avec elle.
 - Noms, matricules, travaux, notes et commentaires restent enregistrés chez Cloudflare jusqu'à leur suppression, manuelle ou automatique.
 
+- Séance suivante : le dossier personnel est enregistré après une pause dans la frappe, au plus toutes les 45 s, et au moins
+  toutes les 2 minutes si l'étudiant tape sans arrêt. Fermer la page aussitôt après une modification peut la perdre : le
+  bouton « Enregistrer maintenant » évite ce cas. Limites : 1 Mo compressé en tout, fichiers de plus de 1 Mo non gardés
+  (l'étudiant est prévenu). L'historique des commandes et les programmes en cours ne sont pas repris.
+- Ces fichiers viennent du navigateur de l'étudiant : la relecture prouve ce qu'il a fait **pendant** la séance, pas
+  l'origine des fichiers avec lesquels il l'a commencée. Qui connaît le code et le matricule d'un étudiant peut reprendre
+  ses fichiers.
+- Les étudiants d'une séance terminée avant cette version n'ont pas de fichiers enregistrés à reprendre.
+
 ## Essayer en local
 
 Node.js 22 ou plus récent.
@@ -111,6 +124,7 @@ npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui trich
 node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
+node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```

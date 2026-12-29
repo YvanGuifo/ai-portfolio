@@ -1,6 +1,6 @@
 import { gzip } from "./archive.js";
-import { AWAY_MS, formatLeft, isPaste } from "./journal.js";
-import { Machine, loadImage } from "./machine.js";
+import { AWAY_MS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
+import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupReader } from "./reader.js";
 import { $, connect, countdown, el, showState, terminal } from "./ui.js";
 
@@ -102,7 +102,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (state === "supprimée" || state === "non inscrit") {
       session = null; // arrête aussi un démarrage ou un envoi en cours
       $("boot").classList.add("done");
-      $("mode").hidden = $("submit").hidden = $("hand").hidden = true;
+      $("mode").hidden = $("submit").hidden = $("hand").hidden = $("keep").hidden = true;
       clock(null);
       showCourses([]);
       localStorage.removeItem(READ);
@@ -139,6 +139,8 @@ async function hello(message) {
   $("title").textContent = message.title;
   $("name").textContent = message.name;
   $("mode").hidden = !message.graded;
+  $("keep").hidden = message.graded;
+  $("code").textContent = showCode(message.code);
   $("submit").hidden = !message.graded || message.submitted;
   $("control").hidden = !message.control;
   hand(message.hand);
@@ -171,6 +173,9 @@ async function hello(message) {
     saved: message.saved,
     shown: [],
     shownSize: 0,
+    dirty: message.events.length > 0 && !message.saved.includes("home"),
+    touched: 0,
+    homeAt: -Infinity,
   };
   session = s;
   pending = [];
@@ -178,6 +183,8 @@ async function hello(message) {
   term.reset();
   $("boot").classList.remove("done");
   $("load").removeAttribute("value");
+  await old?.keeping;
+  if (old?.dirty) await keep(old); // un TP noté commence : le travail en cours servira à la séance suivante
   await old?.machine?.destroy();
   try {
     notice("Chargement de Linux…");
@@ -191,7 +198,7 @@ async function hello(message) {
       onOutput: (bytes) => session === s && output(bytes, s),
       onCommand: () => s.ready && sendCommands(s),
     });
-    await s.machine.start(message.start);
+    await s.machine.start(message.start, message.saved.includes("start") ? await startFiles(room, "me") : null);
     if (message.events.length) {
       notice("Reprise de ton travail…");
       await s.machine.replay(message.events, {
@@ -207,7 +214,7 @@ async function hello(message) {
   $("boot").classList.add("done");
   sendCommands(s);
   if (s.locked) return finished();
-  notice(message.graded ? "TP noté : la machine est neuve, tes touches et tes sorties de cette page sont enregistrées." : "");
+  notice(message.graded ? "TP noté : la machine est neuve, tes touches et tes sorties de cette page sont enregistrées." : message.saved.includes("start") && !message.events.length ? "Tes fichiers de la séance précédente sont là." : "");
   for (const [text, teacher] of s.queued.splice(0)) input(text, teacher);
   term.focus();
   if (s.closing) submit();
@@ -248,6 +255,8 @@ function input(text, teacher = null) {
   const { marks, bytes, wait } = s.machine.position;
   s.events.push([marks, bytes, elapsed(s), wait, ...(teacher === null ? [text] : [null, teacher])]);
   s.machine.send(text);
+  s.dirty = true;
+  s.touched = performance.now();
   if (isPaste(text)) flushKeys(); // l'alerte de collage ne doit pas attendre
 }
 
@@ -317,6 +326,32 @@ async function save(s) {
   }
 }
 
+/** Garde le dossier personnel pour la séance suivante. Rien ne part si les fichiers n'ont pas changé. */
+const keep = (s) => (s.keeping ??= saveHome(s).finally(() => (s.keeping = null)));
+async function saveHome(s) {
+  if (!s.ready || s.graded || s.locked) return;
+  s.dirty = false;
+  s.homeAt = performance.now();
+  try {
+    const { skipped, data } = await s.machine.home();
+    if (s.home?.length !== data.length || data.some((b, i) => b !== s.home[i])) {
+      const response = await fetch(`/api/rooms/${room}/work/${s.run}/home`, { method: "POST", headers: { "X-Requested-With": "eduterm" }, body: data });
+      if (response.status === 413) throw new Error("ton dossier dépasse 1 Mo compressé, supprime ce qui est inutile");
+      if (!response.ok) throw new Error(`erreur ${response.status}`);
+      s.home = data;
+    }
+    $("kept").textContent = `Travail enregistré à ${hour(Date.now())}.${skipped ? ` Fichiers de plus de 1 Mo non gardés : ${skipped}.` : ""}`;
+  } catch (error) {
+    s.dirty = true;
+    $("kept").textContent = `Travail non enregistré : ${error.message}.`;
+  }
+}
+$("keep-now").addEventListener("click", async () => {
+  if (session) await keep(session);
+  term.focus();
+});
+setInterval(() => session && homeDue(session, performance.now()) && keep(session), 1000);
+
 /** La remise est déjà acquise (touches et empreintes) : ici on ajoute seulement une copie des fichiers. */
 async function deliver(s) {
   for (let i = 0; i < 5 && session === s; i += 1) {
@@ -338,7 +373,10 @@ $("submit").addEventListener("click", () => {
 setInterval(flushKeys, KEYS_EVERY);
 addEventListener("pagehide", flushKeys);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) flushKeys();
+  if (document.hidden) {
+    flushKeys();
+    if (session?.dirty) keep(session);
+  }
   follow();
 });
 setInterval(follow, 500); // un événement « blur » manquerait la sortie depuis le cadre du cours

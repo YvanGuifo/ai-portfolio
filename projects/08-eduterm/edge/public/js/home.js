@@ -1,4 +1,5 @@
 import { MIN_PASSWORD, prove } from "./account.js";
+import { showCode } from "./journal.js";
 import { $, post } from "./ui.js";
 
 $("join").room.value = new URLSearchParams(location.search).get("c") ?? "";
@@ -25,9 +26,35 @@ function handle(form, action) {
   });
 }
 
-handle($("join"), async ({ room, name, matricule }) => {
+// La séance dit elle-même si elle en suit une autre, et si ce navigateur y est déjà connu.
+const join = $("join");
+async function look() {
+  const id = join.room.value.trim().toLowerCase();
+  const response = /^[a-z0-9]{10}$/.test(id) && (await fetch(`/api/rooms/${id}/resume`).catch(() => null));
+  const found = response?.ok ? await response.json() : {};
+  if (id !== join.room.value.trim().toLowerCase()) return;
+  $("back").hidden = !found.joined;
+  $("back").href = `/student?c=${id}`;
+  $("back").textContent = `Revenir à mon terminal (${found.joined})`;
+  $("again").hidden = !found.follows;
+  if (found.code) {
+    join.name.value ||= found.name;
+    join.matricule.value ||= found.matricule;
+    join.code.value ||= showCode(found.code);
+  }
+  need();
+}
+const need = () => {
+  join.code.disabled = join.fresh.checked;
+  join.code.required = !$("again").hidden && !join.fresh.checked;
+};
+join.fresh.addEventListener("change", need);
+join.room.addEventListener("input", look);
+look();
+
+handle(join, async ({ room, name, matricule, code, fresh }) => {
   const id = room.trim().toLowerCase();
-  await post(`/api/rooms/${encodeURIComponent(id)}/join`, { name, matricule });
+  await post(`/api/rooms/${encodeURIComponent(id)}/join`, { name, matricule, code, fresh: fresh === "on" });
   return `/student?c=${encodeURIComponent(id)}`;
 });
 

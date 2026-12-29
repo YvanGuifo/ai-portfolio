@@ -2,7 +2,7 @@
 import { cleanLogin, validProof } from "../public/js/account.js";
 import { MAX_PDF, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
-import { validKeep, validMinutes, validStart } from "../public/js/journal.js";
+import { cleanCode, validKeep, validMinutes, validStart } from "../public/js/journal.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
 export { Room } from "./room.js";
@@ -50,14 +50,14 @@ export default {
         return json({ now: Date.now(), login, rooms: await (await space(env, token)).list(token) }, 200, [accountCookie(session, login)]);
       }
       if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
-      const { title, starts = Date.now(), minutes = 120, keep = null, from = null, model = false } = await body(request);
+      const { title, starts = Date.now(), minutes = 120, keep = null, from = null, model = false, follow = false } = await body(request);
       if (!validStart(starts) || !validMinutes(minutes) || !validKeep(keep)) return json({ error: "date ou durée invalide" }, 400);
       if (from !== null && !(ROOM.test(from) && (await stub(env, from).owns(token)))) return json({ error: "séance d'origine introuvable" }, 404);
       const id = randomText(10);
       await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000, keep, model === true);
       if (from !== null)
         try {
-          await stub(env, id).copy(from, token);
+          await stub(env, id).copy(from, token, follow === true && model !== true);
         } catch (error) {
           await stub(env, id).remove(token); // jamais de séance à moitié copiée
           console.error("copie impossible", error);
@@ -118,9 +118,29 @@ export default {
       const matricule = String(form.matricule ?? "").trim().slice(0, 30);
       if (!name || !matricule) return json({ error: "nom et matricule obligatoires" }, 400);
       const token = randomText(40);
-      const result = await target.join(token, name, matricule, await imageId(env, url));
+      const code = cleanCode(form.code);
+      const result = await target.join(token, name, matricule, await imageId(env, url), code, form.fresh === true);
       if (result.error) return json({ error: result.error }, result.status);
       return json({ student: result.id }, 201, [cookie(`s_${room}`, token)]);
+    }
+
+    if (request.method === "GET" && action === "resume") {
+      const seat = readCookie(request, `s_${room}`);
+      const here = seat && (await target.me(seat));
+      if (here) return json({ joined: here.name });
+      const previous = await target.previous();
+      for (const id of previous) {
+        const known = readCookie(request, `s_${id}`);
+        const who = known && (await stub(env, id).me(known));
+        if (who) return json({ follows: true, ...who });
+      }
+      return json({ follows: previous.length > 0 });
+    }
+
+    if (request.method === "GET" && action === "start" && student) {
+      const mine = student === "me";
+      const { data, status } = await target.begin(mine ? readCookie(request, `s_${room}`) : teacherToken, mine ? null : Number(student));
+      return data ? archive(data) : json({ error: "aucun fichier repris" }, status);
     }
 
     if (request.method === "GET" && action === "log" && student) {
@@ -188,10 +208,10 @@ export default {
       return (await target.saveCheck(teacherToken, Number(student), run, result)) ? json({}) : json({ error: "accès refusé" }, 403);
     }
 
-    if (action === "work" && (kind === "files" || kind === "screen")) {
+    if (action === "work" && ["files", "screen", "home"].includes(kind)) {
       if (request.method === "GET") {
         const { data, status } = await target.work(teacherToken, Number(student), kind);
-        return data ? new Response(data, { headers: { "Content-Type": "application/gzip", "Content-Encoding": "identity", "Cache-Control": "no-store" } }) : json({ error: "travail absent" }, status);
+        return data ? archive(data) : json({ error: "travail absent" }, status);
       }
       const size = request.headers.get("Content-Length");
       if (request.method !== "POST" || !size || Number(size) > 2_000_000) return json({ error: "travail trop volumineux" }, 413);
@@ -245,6 +265,8 @@ async function embeddable(href, origin) {
 
 const stub = (env, id) => env.ROOMS.get(env.ROOMS.idFromName(id));
 const space = async (env, token) => env.TEACHERS.get(env.TEACHERS.idFromName(await hashToken(token)));
+const archive = (data) =>
+  new Response(data, { headers: { "Content-Type": "application/gzip", "Content-Encoding": "identity", "Cache-Control": "no-store" } });
 const cleanTitle = (title) => String(title ?? "").trim().slice(0, 80) || "Séance";
 const imageId = async (env, url) => (await (await env.ASSETS.fetch(new URL("/image/image.json", url))).json()).id;
 

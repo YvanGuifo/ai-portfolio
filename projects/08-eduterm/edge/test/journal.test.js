@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  duration,
+  cleanCode, duration, homeDue, showCode,
   Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState,
 } from "../public/js/journal.js";
 
@@ -179,4 +179,20 @@ test("durée d'une sortie de la page", () => {
   assert.equal(duration(59_400), "59 s");
   assert.equal(duration(59_600), "1 min 0 s");
   assert.equal(duration(200_000), "3 min 20 s");
+});
+
+test("le code de reprise s'affiche en deux blocs et se relit quelle que soit la façon de le taper", () => {
+  assert.equal(showCode("abcde23456"), "abcde-23456");
+  for (const typed of ["abcde-23456", " ABCDE 23456 ", "abcde23456"]) assert.equal(cleanCode(typed), "abcde23456");
+  assert.equal(cleanCode(undefined), "");
+  assert.equal(cleanCode("é".repeat(9) + "a".repeat(50)).length, 20);
+});
+
+test("le dossier est enregistré après une pause, ou toutes les 2 minutes sans pause", () => {
+  const due = (dirty, sinceKey, sinceSave) => homeDue({ dirty, touched: 1e6 - sinceKey, homeAt: 1e6 - sinceSave }, 1e6);
+  assert.equal(due(false, 1e5, 1e6), false);
+  assert.equal(due(true, 5000, 30_000), false);
+  assert.equal(due(true, 5000, 46_000), true);
+  assert.equal(due(true, 100, 60_000), false);
+  assert.equal(due(true, 100, 121_000), true);
 });

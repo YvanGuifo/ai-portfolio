@@ -132,7 +132,7 @@ try {
   await colleague.goto(`${BASE}/seances`);
   const line = colleague.locator("#current .session", { hasText: "Partagé par prof.a" });
   await line.waitFor();
-  assert.deepEqual(await line.locator("button, a").allInnerTexts(), ["Ouvrir", "Copier le lien étudiant", "Réutiliser", "Quitter"]);
+  assert.deepEqual(await line.locator("button, a").allInnerTexts(), ["Ouvrir", "Copier le lien étudiant", "Séance suivante", "Réutiliser", "Quitter"]);
   await colleague.goto(`${BASE}/teacher?c=${group}`);
   const card = colleague.locator("[data-student=Alice]");
   await card.getByRole("button", { name: "Agrandir" }).click();

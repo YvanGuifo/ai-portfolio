@@ -1,7 +1,7 @@
 import { gzip } from "./archive.js";
 import { exportReplay, exportWork, presence, savePresence } from "./export.js";
-import { attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, validMinutes } from "./journal.js";
-import { Machine, loadImage } from "./machine.js";
+import { attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, showCode, validMinutes } from "./journal.js";
+import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { $, connect, countdown, el, post, showState, terminal } from "./ui.js";
@@ -227,7 +227,7 @@ function said() {
 $("say-all").addEventListener("click", () => write(null));
 $("say-close").addEventListener("click", () => $("say").close());
 
-function createCard({ id, name, matricule }) {
+function createCard({ id, name, matricule, code }) {
   const card = {
     id,
     name,
@@ -266,6 +266,7 @@ function createCard({ id, name, matricule }) {
       el("div", {}, el("h2", { textContent: "Commandes déclarées" }), card.commands),
       el("div", {}, el("h2", { textContent: "Alertes et navigation" }), card.alerts),
     ),
+    el("p", { className: "dim resume", textContent: `Code de reprise, à redonner s'il est perdu : ${showCode(code)}` }),
     card.shown,
   );
   const go = el("button", {}, el("strong", { textContent: name }), card.why);
@@ -492,7 +493,7 @@ async function verify(card) {
         shown.push(bytes);
       },
     });
-    await check.machine.start(log.start);
+    await check.machine.start(log.start, log.resumed ? await startFiles(room, card.id) : null);
     const missed = await check.machine.replay(
       log.events,
       { until: log.final, onProgress: (p) => status(`Relecture : ${Math.round(p * 100)} %`) },
