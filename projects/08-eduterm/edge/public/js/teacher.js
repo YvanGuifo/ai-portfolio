@@ -7,6 +7,7 @@ import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { setupPlayer } from "./player.js";
 import { setupSubjects } from "./subjects.js";
+import { classProgress } from "./subject.js";
 import { $, connect, countdown, el, post, quizView, showState, subjectView, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
@@ -41,6 +42,7 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
       active(message, message.code);
     } else if (message.t === "active") active(message);
     else if (message.t === "hand") hand(message);
+    else if (message.t === "checked") checked(message);
     else if (message.t === "said") said();
     else if (message.t === "alert") alertFrom(message);
     else if (message.t === "back") back(message);
@@ -161,8 +163,8 @@ function roster(message) {
       card.shown.textContent = "";
       if (opened === card) history(card);
     }
-    const { online, submitted, hand, last, done, fails } = student;
-    Object.assign(card, { online, submitted, hand, last, done, fails });
+    const { online, submitted, hand, last, done, fails, exercises } = student;
+    Object.assign(card, { online, submitted, hand, last, done, fails, exercises });
     card.outside.hidden = student.listed;
     card.graded = student.graded;
     card.extra = student.extra;
@@ -184,6 +186,7 @@ function roster(message) {
   $("n-done").textContent = message.students.filter((s) => s.submitted).length;
   countAlerts();
   look();
+  solved();
 }
 
 // ------------------------------------------------------------ appels et progression
@@ -213,7 +216,7 @@ function look() {
   const rows = [];
   for (const card of cards.values()) {
     const why = attention(card, now);
-    setText(card.progress, `${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}`);
+    setText(card.progress, `${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}${!graded && card.exercises.length ? `, exercices réussis : ${card.exercises.filter((e) => e.done).length} sur ${card.exercises.length}` : ""}`);
     card.raised.hidden = card.lower.hidden = !card.hand;
     if (!card.hand && !why) continue;
     setText(card.why, card.hand ? `main levée ${ago(now - card.hand)}${card.online ? "" : ", déconnecté"}` : why);
@@ -229,6 +232,26 @@ function look() {
   setText($("n-hands"), String(hands));
   if (!model) document.title = `${hands ? `(${hands}) ` : ""}EduTerm : ma classe`;
   $("look").hidden = !rows.length;
+}
+
+/** Résultat d'un étudiant à un exercice vérifié : remplace le précédent. */
+function checked({ s, result }) {
+  const card = cards.get(s);
+  if (!card) return;
+  card.exercises = card.exercises.map((e) => (e.id === result.id ? result : e));
+  look();
+  solved();
+}
+
+/** Avancée par exercice, sans aucun nom : la page peut être projetée. */
+function solved() {
+  const rows = graded ? [] : classProgress([...cards.values()].map((card) => card.exercises));
+  $("progress").hidden = !rows.length;
+  $("progress-list").replaceChildren(...rows.map((r) => {
+    const text = `${r.solved} sur ${r.received}${r.tried ? `, ${r.tried} en cours d'essai` : ""}`;
+    return el("li", {}, el("span", { textContent: r.title }), el("strong", { textContent: text }),
+      el("progress", { max: r.received, value: r.solved, ariaLabel: `${r.title} : ${text}` }));
+  }));
 }
 setInterval(look, 10_000);
 
@@ -261,6 +284,7 @@ function createCard({ id, name, matricule, code }) {
     id,
     name,
     controlled: false,
+    exercises: [], // exercices vérifiés de la séance libre
     state: el("span", { className: "badge" }),
     badge: el("span", { className: "badge warn", hidden: true }),
     shown: el("div", { className: "last dim" }),

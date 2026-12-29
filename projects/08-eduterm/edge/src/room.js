@@ -7,7 +7,7 @@ import { AWAY_MS, MAX_HOME, cleanMessage, duration, eraseTime, failures, isPaste
 import { HTML, MAX_COURSES } from "../public/js/course.js";
 import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels } from "../public/js/grades.js";
-import { draw, randomInt } from "../public/js/subject.js";
+import { draw, parseChecks, randomInt } from "../public/js/subject.js";
 import { answerTime, answered, chooseQuestions, shownQuiz } from "./questions.js";
 import { hashToken, randomText } from "./secrets.js";
 
@@ -44,6 +44,11 @@ const MARKS = "CREATE TABLE marks (student INTEGER PRIMARY KEY, run INTEGER, lev
 // Sujet reçu par chaque étudiant : ligne 0 pour la séance libre, et une ligne par TP noté, qui ne change plus.
 const SUBJECTS = "CREATE TABLE subjects (student INTEGER, run INTEGER, data TEXT, PRIMARY KEY (student, run));";
 
+// Exercices vérifiés en séance libre : dernier essai de chaque étudiant, et heure de la première réussite.
+const RESULTS = `CREATE TABLE results (student INTEGER, exercise TEXT, variant TEXT, passed INTEGER, tries INTEGER, done INTEGER,
+  PRIMARY KEY (student, exercise)) WITHOUT ROWID;`;
+const MAX_TRIES = 500; // un envoi en boucle ne doit pas user le quota d'écriture
+
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -69,6 +74,7 @@ export class Room extends DurableObject {
       if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'teachers'")) this.sql.exec(TEACHERS);
       if (!columns.includes("subject")) this.sql.exec(`ALTER TABLE room ADD COLUMN subject TEXT; ${SUBJECTS}`);
       if (!this.#one("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'quiz'")) this.sql.exec("ALTER TABLE runs ADD COLUMN quiz TEXT");
+      if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'results'")) this.sql.exec(RESULTS);
       if (!columns.includes("list")) this.sql.exec("ALTER TABLE room ADD COLUMN list TEXT");
       if (!columns.includes("previous")) {
         this.sql.exec("ALTER TABLE room ADD COLUMN previous TEXT; ALTER TABLE students ADD COLUMN code TEXT");
@@ -138,6 +144,7 @@ export class Room extends DurableObject {
         ${COURSES}
         ${TEACHERS}
         ${SUBJECTS}
+        ${RESULTS}
       `);
     });
     this.sql.exec(
@@ -340,7 +347,7 @@ export class Room extends DurableObject {
       ws.close(4001, "non inscrit");
     }
     this.ctx.storage.transactionSync(() => {
-      for (const table of ["runs", "batches", "commands", "teacher_keys", "alerts", "visits", "works", "messages", "marks", "subjects"])
+      for (const table of ["runs", "batches", "commands", "teacher_keys", "alerts", "visits", "works", "messages", "marks", "subjects", "results"])
         this.sql.exec(`DELETE FROM ${table} WHERE student = ?`, id);
       this.sql.exec("DELETE FROM students WHERE id = ?", id);
       this.sql.exec("UPDATE room SET removed = max(coalesce(removed, 0), ?)", id);
@@ -419,7 +426,7 @@ export class Room extends DurableObject {
       resumed: this.#works(student, run.run).includes("start"),
       graded: Boolean(run.graded),
       submitted: run.submitted,
-      subject: this.#received(student, run),
+      subject: run.graded ? this.#received(student, run) : this.#withResults(student),
       files: run.files ? JSON.parse(run.files) : null,
       final: run.final ? JSON.parse(run.final) : null,
       quiz: run.quiz ? JSON.parse(run.quiz) : null,
@@ -562,6 +569,7 @@ export class Room extends DurableObject {
     this.sql.exec("UPDATE room SET subject = ?", JSON.stringify(reserve));
     for (const { id } of this.#all("SELECT id FROM students"))
       if (this.#online(id)) this.#toStudent(id, { t: "subject", subject: this.#handOut(id) });
+    this.#toTeachers(this.#roster());
     return true;
   }
 
@@ -578,7 +586,11 @@ export class Room extends DurableObject {
   #handOut(student) {
     const run = this.#run(student);
     const before = this.#received(student, run);
-    const shown = (subject) => subject.map(({ name, text }) => ({ name, text }));
+    const shown = (subject) => {
+      if (run.graded) return subject.map(({ name, text }) => ({ name, text })); // en TP noté, ni test ni résultat
+      const done = new Set(this.#results(student).filter((r) => r.done).map((r) => r.id));
+      return subject.map(({ id, name, text, checks }) => ({ name, text, ...(checks && { id, checks: parseChecks(checks), done: done.has(id) }) }));
+    };
     // Un sujet de TP noté est figé : corriger la réserve ne change pas une épreuve commencée ou rendue.
     if (run.graded && (before.length || run.submitted)) return shown(before);
     const reserve = JSON.parse(this.#room().subject ?? "[]").filter((e) => e.exam === Boolean(run.graded));
@@ -588,6 +600,32 @@ export class Room extends DurableObject {
     const data = JSON.stringify(subject);
     if (data !== JSON.stringify(before)) this.sql.exec("INSERT OR REPLACE INTO subjects VALUES (?, ?, ?)", student, run.graded ? run.run : 0, data);
     return shown(subject);
+  }
+
+  /** Où en est un étudiant dans chacun de ses exercices vérifiés de la séance libre. */
+  #results(student) {
+    const tried = new Map(this.#all("SELECT * FROM results WHERE student = ?", student).map((r) => [r.exercise, r]));
+    return this.#received(student, { graded: 0 }).filter((e) => e.checks).map(({ id, name, variant, checks }) => {
+      const r = tried.get(id);
+      const { passed, tries, done } = r?.variant === variant ? r : { passed: 0, tries: 0, done: null }; // l'exercice a pu changer
+      return { id, name, total: parseChecks(checks).length, passed, tries, done };
+    });
+  }
+
+  #withResults(student) {
+    const results = this.#results(student);
+    return this.#received(student, { graded: 0 }).map((e) => ({ ...e, result: results.find((r) => r.id === e.id) }));
+  }
+
+  /** Résultat calculé dans le navigateur de l'étudiant : une indication pour la séance, jamais une note. */
+  #checked(student, run, { id, passed }) {
+    if (run.graded) return;
+    const before = this.#results(student).find((r) => r.id === id);
+    if (!before || before.tries >= MAX_TRIES || !Number.isInteger(passed) || passed < 0 || passed > before.total) return;
+    const { variant } = this.#received(student, run).find((e) => e.id === id);
+    const result = { ...before, passed, tries: before.tries + 1, done: before.done ?? (passed === before.total ? Date.now() : null) };
+    this.sql.exec("INSERT OR REPLACE INTO results VALUES (?, ?, ?, ?, ?, ?)", student, id, variant, passed, result.tries, result.done);
+    this.#toTeachers({ t: "checked", s: student, result });
   }
 
   async grades(token) {
@@ -878,6 +916,7 @@ export class Room extends DurableObject {
         ...this.#progress(s.id, run, came),
         listed: !list || isListed(s),
         online: Boolean(came),
+        exercises: this.#results(s.id),
         away: this.#present(s.id)?.away?.since ?? null,
         run: run.run,
         graded: Boolean(run.graded),
@@ -1028,6 +1067,7 @@ export class Room extends DurableObject {
     else if (data.t === "cmds") this.#commands(id, run, data);
     else if (data.t === "submit") this.#submit(ws, id, run, data);
     else if (data.t === "course") this.#reading(id, run, data);
+    else if (data.t === "check") this.#checked(id, run, data);
   }
 
   #keys(ws, id, run, { seq, events }) {

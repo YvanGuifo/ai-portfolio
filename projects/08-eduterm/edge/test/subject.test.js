@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkReserve, draw, exerciseTitle, randomInt } from "../public/js/subject.js";
+import { checkReserve, classProgress, draw, exerciseTitle, parseChecks, randomInt } from "../public/js/subject.js";
 
 const variant = (id, text, answer = "") => ({ id, text, answer });
 const exercise = (id, variants, exam = false) => ({ id, name: "", exam, variants });
@@ -89,4 +89,31 @@ test("corriger un texte garde la variante et les valeurs, retirer la variante en
 test("titre d'un exercice", () => {
   assert.equal(exerciseTitle({ name: "" }, 0), "Exercice 1");
   assert.equal(exerciseTitle({ name: "Droits" }, 1), "Exercice 2 : Droits");
+});
+
+test("les tests d'un exercice se lisent ligne par ligne, avec les valeurs de l'étudiant", () => {
+  assert.deepEqual(parseChecks("# note\n\ntest -f a.txt => Le fichier manque\n  test -d b  \nawk '$1 >= 2' f => Relis => la colonne 1 \n"), [
+    { command: "test -f a.txt", hint: "Le fichier manque" }, { command: "test -d b", hint: "" }, { command: "awk '$1 >= 2' f => Relis", hint: "la colonne 1" }]);
+  assert.deepEqual(parseChecks("true =>"), [{ command: "true", hint: "" }]);
+  assert.deepEqual(parseChecks(undefined), []);
+  const [exercise1] = draw(clean([exercise("a", [{ ...variant("v", "Crée {fruit:kiwi|figue}."), checks: "test -f {fruit} => {fruit} manque" }])]), [], [], randomInt);
+  assert.equal(exercise1.checks, `test -f ${exercise1.values.fruit} => ${exercise1.values.fruit} manque`);
+  assert.ok(!("checks" in draw(clean([exercise("a", [variant("v", "x")])]), [], [], randomInt)[0]), "un exercice sans test reste comme avant");
+});
+
+test("des tests mal écrits sont refusés avec un message", () => {
+  const error = (checks) => checkReserve([exercise("a", [{ ...variant("v", "x"), checks }])]).error;
+  assert.match(error("=> indice seul"), /pas de commande avant =>/);
+  assert.match(error("true\n".repeat(6)), /5 tests au plus/);
+  assert.match(error("x".repeat(1501)), /trop long/);
+  assert.match(error("echo {n:9-1}"), /mal écrit/);
+  assert.match(error(3), /données invalides/);
+  assert.equal(error("true\n".repeat(5)), undefined);
+});
+
+test("l'avancée de la classe compte chaque exercice pour ceux qui l'ont reçu", () => {
+  const e = (id, tries, done) => ({ id, name: id === "a" ? "Fichiers" : "", tries, done });
+  assert.deepEqual(classProgress([[e("a", 2, 5), e("b", 1, null)], [e("a", 0, null), e("b", 0, null)], [e("a", 3, null)], []]), [
+    { id: "a", title: "Exercice 1 : Fichiers", received: 3, tried: 1, solved: 1 }, { id: "b", title: "Exercice 2", received: 2, tried: 1, solved: 0 }]);
+  assert.deepEqual(classProgress([]), []);
 });

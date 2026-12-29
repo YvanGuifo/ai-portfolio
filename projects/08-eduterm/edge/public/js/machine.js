@@ -71,6 +71,8 @@ export class Machine {
   #out = [];
   #flushing = false;
   #admin = "";
+  #holds = 0;
+  #held = "";
   #adminBusy = Promise.resolve();
   #last = null;
   #sentAt = 0;
@@ -131,6 +133,7 @@ export class Machine {
   }
 
   send(text) {
+    if (this.#holds) return void (this.#held += text);
     this.#sentAt = performance.now();
     this.#vm.serial_send_bytes(0, new TextEncoder().encode(text));
   }
@@ -165,12 +168,47 @@ export class Machine {
     return Uint8Array.from(atob(text.trim()), (c) => c.charCodeAt(0));
   }
 
+  /** Attend que la commande en cours ait fini de créer des processus. Une commande qui en crée sans arrêt n'est pas attendue. */
+  async #settled() {
+    const last = () => this.admin("read _ _ _ _ last </proc/loadavg; echo $last"); // sans créer de processus
+    let before = await last();
+    for (let i = 0; i < 10; i += 1) {
+      await sleep(300);
+      const now = await last();
+      if (now === before) return;
+      before = now;
+    }
+  }
+
+  /**
+   * Retient les touches pendant `job`, puis les envoie : une commande lancée au milieu aurait des numéros de processus
+   * que la remise en place du compteur redonnerait, et la relecture ne les retrouverait pas.
+   */
+  async #hold(job) {
+    this.#holds += 1;
+    try {
+      await this.#settled();
+      return await job();
+    } finally {
+      this.#holds -= 1;
+      const text = this.#held;
+      if (!this.#holds && text) {
+        this.#held = "";
+        this.send(text);
+      }
+    }
+  }
+
   /**
    * Dossier personnel avec ses droits, pour la séance suivante (sans les fichiers de plus de 1 Mo, comptés dans
    * `skipped`). Le compteur de processus est remis à sa place : la relecture, qui n'enregistre rien, donne ainsi les
    * mêmes numéros (« kill 480 »).
    */
-  async home() {
+  home() {
+    return this.#hold(() => this.#home());
+  }
+
+  async #home() {
     const kept = "! -name .bash_history ! -name .viminfo";
     const text = await this.admin(
       "last=$(($(cat /proc/sys/kernel/ns_last_pid) - 1)); cd /home/etudiant && find . -type f -size +1024k | wc -l && " +
@@ -181,11 +219,38 @@ export class Machine {
     return { skipped: Number(skipped), data: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) };
   }
 
+  /** Écrit des octets, encodés en base64, dans un fichier de la machine. */
+  async #write(path, bytes) {
+    const step = 2400; // une ligne de console est limitée à 4 095 caractères
+    for (let at = 0; at < bytes.length; at += step)
+      await this.admin(`printf %s ${btoa(String.fromCharCode(...bytes.subarray(at, at + step)))} >>${path}`);
+  }
+
+  /**
+   * Lance les tests d'un exercice avec les droits de l'étudiant, depuis son dossier personnel, 5 secondes chacun au plus.
+   * Renvoie [true, false…]. Le compteur de processus est remis à sa place, comme dans home().
+   */
+  check(commands) {
+    return this.#hold(() => this.#check(commands));
+  }
+
+  async #check(commands) {
+    const bytes = (text) => new TextEncoder().encode(text);
+    const encoded = (text) => btoa(String.fromCharCode(...bytes(text)));
+    const path = `/root/verif-${Math.random().toString(36).slice(2)}`; // hors de portée de l'étudiant
+    await this.#write(path, bytes(["cd /home/etudiant",
+      ...commands.map((c) => `timeout -s KILL 5 bash -c "$(echo ${encoded(c)} | base64 -d)" </dev/null >/dev/null 2>&1; echo "code $?"`), ""].join("\n")));
+    const text = await this.admin(
+      `last=$(($(cat /proc/sys/kernel/ns_last_pid) - 1)); base64 -d ${path} | su -s /bin/bash etudiant -c "bash -s" 2>/dev/null; rm -f ${path}; ` +
+        "echo $last >/proc/sys/kernel/ns_last_pid");
+    const codes = [...text.matchAll(/code (\d+)/g)].map((m) => m[1] === "0");
+    if (codes.length !== commands.length) throw new Error("les tests n'ont pas pu être lancés");
+    return codes;
+  }
+
   /** L'archive vient d'un navigateur : elle est ouverte avec les droits de l'étudiant, jamais ceux de l'administrateur. */
   async #unpack(home) {
-    const step = 2400; // une ligne de console est limitée à 4 095 caractères
-    for (let at = 0; at < home.length; at += step)
-      await this.admin(`printf %s ${btoa(String.fromCharCode(...home.subarray(at, at + step)))} >>/tmp/reprise`);
+    await this.#write("/tmp/reprise", home);
     await this.admin("base64 -d /tmp/reprise | gunzip >/tmp/reprise.tar; chmod 644 /tmp/reprise.tar");
     const done = await this.admin("su -s /bin/sh etudiant -c 'tar -xf /tmp/reprise.tar -C /home/etudiant' >/dev/null 2>&1; echo $?");
     await this.admin(`echo ${btoa(MODES)} | base64 -d >/tmp/droits; su -s /bin/sh etudiant /tmp/droits; rm -f /tmp/reprise /tmp/reprise.tar /tmp/droits`);

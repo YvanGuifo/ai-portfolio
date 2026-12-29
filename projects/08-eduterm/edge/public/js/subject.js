@@ -7,6 +7,8 @@ export const MAX_EXERCISES = 10;
 export const MAX_VARIANTS = 10;
 export const MAX_TEXT = 2000;
 export const MAX_ANSWER = 1000;
+export const MAX_CHECKS = 5; // tests par variante
+export const MAX_CHECK_TEXT = 1500;
 export const MAX_RESERVE = 1_000_000; // octets envoyés
 const MAX_VALUES = 10;
 
@@ -28,7 +30,16 @@ function choices(rule) {
   return list.length > 1 && list.every(Boolean) && new Set(list).size === list.length ? { list } : null;
 }
 
-const definitions = ({ text, answer }) => [...`${text}\n${answer}`.matchAll(DEFINED)].map(([token, name, rule]) => ({ token, name, rule: choices(rule) }));
+const definitions = ({ text, answer, checks = "" }) => [...`${text}\n${answer}\n${checks}`.matchAll(DEFINED)].map(([token, name, rule]) => ({ token, name, rule: choices(rule) }));
+
+/** Tests d'une variante, un par ligne : « commande => indice montré si elle échoue ». Une ligne qui commence par # est ignorée. */
+export function parseChecks(source = "") {
+  return source.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#")).map((line) => {
+    const parts = ` ${line}`.split(/\s=>(?:\s+|$)/); // le dernier => sépare l'indice
+    const hint = parts.length > 1 ? parts.pop() : "";
+    return { command: parts.join(" => ").trim(), hint: hint.trim() };
+  });
+}
 
 /** Contrôle une réserve : { reserve } nettoyée, ou { error } à montrer à l'enseignant. */
 export function checkReserve(data) {
@@ -42,18 +53,21 @@ export function checkReserve(data) {
     if (!variants.length || variants.length > MAX_VARIANTS) return { error: `${where} : il faut de 1 à ${MAX_VARIANTS} variantes` };
     const kept = [];
     for (const [j, variant] of variants.entries()) {
-      const { id, text, answer } = variant ?? {};
+      const { id, text, answer, checks = "" } = variant ?? {};
       const here = `${where}, variante ${j + 1}`;
-      if (!isId(id) || kept.some((v) => v.id === id) || typeof text !== "string" || typeof answer !== "string") return { error: `${here} : données invalides` };
+      if (!isId(id) || kept.some((v) => v.id === id) || typeof text !== "string" || typeof answer !== "string" || typeof checks !== "string") return { error: `${here} : données invalides` };
       if (!text.trim()) return { error: `${here} : l'énoncé est vide` };
-      if (text.length > MAX_TEXT || answer.length > MAX_ANSWER) return { error: `${here} : texte trop long` };
-      const found = definitions({ text, answer });
+      if (text.length > MAX_TEXT || answer.length > MAX_ANSWER || checks.length > MAX_CHECK_TEXT) return { error: `${here} : texte trop long` };
+      const tests = parseChecks(checks);
+      if (tests.length > MAX_CHECKS) return { error: `${here} : ${MAX_CHECKS} tests au plus` };
+      if (tests.some((t) => !t.command)) return { error: `${here} : un test n'a pas de commande avant =>` };
+      const found = definitions({ text, answer, checks });
       const wrong = found.find((d) => !d.rule);
       if (wrong) return { error: `${here} : ${wrong.token} est mal écrit. Exemples : {port:8000-8999} ou {fruit:pomme|poire}` };
       const twice = found.find((d, k) => found.findIndex((other) => other.name === d.name) !== k);
       if (twice) return { error: `${here} : {${twice.name}} est défini deux fois. Pour répéter la même valeur, écris seulement {${twice.name}}` };
       if (found.length > MAX_VALUES) return { error: `${here} : ${MAX_VALUES} valeurs au plus` };
-      kept.push({ id, text: text.trim(), answer: answer.trim() });
+      kept.push({ id, text: text.trim(), answer: answer.trim(), ...(tests.length && { checks: checks.trim() }) });
     }
     reserve.push({ id, name: name.trim(), exam, variants: kept });
   }
@@ -96,15 +110,31 @@ export function draw(reserve, before, others, random) {
     const key = variants.some((v) => v.id === mine?.variant)
       ? mine.variant
       : fairest(variants.map((v) => v.id), same.map((e) => e.variant), random);
-    const { text, answer } = variants.find((v) => v.id === key);
+    const { text, answer, checks } = variants.find((v) => v.id === key);
     const values = Object.create(null); // un nom comme « constructor » reste un nom ordinaire
-    for (const { name: label, rule } of definitions({ text, answer })) {
+    for (const { name: label, rule } of definitions({ text, answer, checks })) {
       const kept = mine?.variant === key ? own(mine.values, label) : undefined;
       values[label] = allowed(rule, kept) ? kept : drawValue(rule, same.filter((e) => e.variant === key).map((e) => own(e.values, label)), random);
     }
     const fill = (source) => source.replace(USED, (token, label) => (own(values, label) ?? token));
-    return { id, name, variant: key, number: variants.findIndex((v) => v.id === key) + 1, values, text: fill(text), answer: fill(answer) };
+    return { id, name, variant: key, number: variants.findIndex((v) => v.id === key) + 1, values, text: fill(text), answer: fill(answer), ...(checks && { checks: fill(checks) }) };
   });
+}
+
+/**
+ * Avancée de la classe par exercice. `students` : une liste par étudiant, [{ id, name, tries, done }], dans l'ordre du sujet.
+ * Un exercice compte pour les étudiants qui l'ont reçu.
+ */
+export function classProgress(students) {
+  const byId = new Map();
+  for (const list of students)
+    for (const [i, { id, name, tries, done }] of list.entries()) {
+      const row = byId.get(id) ?? byId.set(id, { id, title: exerciseTitle({ name }, i), received: 0, tried: 0, solved: 0 }).get(id);
+      row.received += 1;
+      row.tried += Number(tries > 0 && !done);
+      row.solved += Number(Boolean(done));
+    }
+  return [...byId.values()];
 }
 
 /** Entier au hasard de 0 à n - 1, non devinable. */

@@ -3,7 +3,7 @@ import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { checkFiles, csv, gunzip, parseFiles, safeName, safePath, zip } from "./archive.js";
 import { SIZE } from "./config.js";
 import { exerciseTitle } from "./subject.js";
-import { el } from "./ui.js";
+import { el, resultText } from "./ui.js";
 
 export const stamp = (ts) => (ts ? new Date(ts).toLocaleString("fr-FR").replace(",", "") : "");
 export const file = (title) => safeName(title.normalize("NFC")).replace(/\s+/g, "-");
@@ -62,7 +62,7 @@ async function folder(log, files, screen, declared = log.files) {
     [`${base}/commandes.txt`, log.commands.map((c, i) => `${stamp(c.ts)}  ${log.commands[i - 1]?.cwd ?? "/home/etudiant"} $ ${c.cmd}${c.code ? `    (échec ${c.code})` : ""}\n`).join("")],
   ];
   if (log.subject?.length)
-    entries.push([`${base}/sujet.txt`, log.subject.map((e, i) => `${exerciseTitle(e, i)} (variante ${e.number})\n\n${e.text}\n\nRéponse attendue : ${e.answer || "non précisée"}\n`).join("\n\n")]);
+    entries.push([`${base}/sujet.txt`, log.subject.map((e, i) => `${exerciseTitle(e, i)} (variante ${e.number})\n\n${e.text}\n\nRéponse attendue : ${e.answer || "non précisée"}\n${e.result ? `\n${resultText(e.result)}\n` : ""}`).join("\n\n")]);
   if (log.quiz)
     entries.push([`${base}/reponses.txt`, `${log.quiz.sent ? `Envoyées le ${stamp(log.quiz.sent)}` : "Pas envoyées par l'étudiant avant la fin : brouillon gardé"}\n\n${log.quiz.questions.map((q, i) =>
       `${i + 1}. ${q.about} : ${q.text}\n${q.cmd ? `\n    ${q.cmd.replaceAll("\n", "\n    ")}\n` : ""}\nRéponse${log.quiz.pasted[i] ? " (contient du texte collé)" : ""} : ${log.quiz.answers[i] || "aucune"}\n\nÀ chercher : ${q.hint}\n`).join("\n\n")}`]);
