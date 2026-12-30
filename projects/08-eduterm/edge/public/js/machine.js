@@ -71,7 +71,8 @@ export class Machine {
   #out = [];
   #flushing = false;
   #admin = "";
-  #holds = 0;
+  #holding = false;
+  #holdQueue = Promise.resolve();
   #held = "";
   #adminBusy = Promise.resolve();
   #last = null;
@@ -133,7 +134,7 @@ export class Machine {
   }
 
   send(text) {
-    if (this.#holds) return void (this.#held += text);
+    if (this.#holding) return void (this.#held += text);
     this.#sentAt = performance.now();
     this.#vm.serial_send_bytes(0, new TextEncoder().encode(text));
   }
@@ -170,33 +171,37 @@ export class Machine {
 
   /** Attend que la commande en cours ait fini de créer des processus. Une commande qui en crée sans arrêt n'est pas attendue. */
   async #settled() {
-    const last = () => this.admin("read _ _ _ _ last </proc/loadavg; echo $last"); // sans créer de processus
-    let before = await last();
-    for (let i = 0; i < 10; i += 1) {
+    const read = async () => (await this.admin("read _ _ _ tasks last </proc/loadavg; echo ${tasks%/*} $last")).trim().split(" "); // sans créer de processus
+    let [, before] = await read();
+    for (let i = 0, same = 0; i < 10; i += 1) {
       await sleep(300);
-      const now = await last();
-      if (now === before) return;
-      before = now;
+      const [running, last] = await read();
+      same = last === before ? same + 1 : 0;
+      if (same && (running === "1" || same > 1)) return; // sur un ordinateur chargé, une commande lente peut sembler finie
+      before = last;
     }
   }
 
   /**
    * Retient les touches pendant `job`, puis les envoie : une commande lancée au milieu aurait des numéros de processus
-   * que la remise en place du compteur redonnerait, et la relecture ne les retrouverait pas.
+   * que la remise en place du compteur redonnerait, et la relecture ne les retrouverait pas. Un seul `job` à la fois :
+   * les touches retenues partent avant le suivant, sinon une vérification passerait avant la commande déjà tapée.
    */
-  async #hold(job) {
-    this.#holds += 1;
-    try {
-      await this.#settled();
-      return await job();
-    } finally {
-      this.#holds -= 1;
-      const text = this.#held;
-      if (!this.#holds && text) {
+  #hold(job) {
+    const task = this.#holdQueue.then(async () => {
+      this.#holding = true;
+      try {
+        await this.#settled();
+        return await job();
+      } finally {
+        this.#holding = false;
+        const text = this.#held;
         this.#held = "";
-        this.send(text);
+        if (text) this.send(text);
       }
-    }
+    });
+    this.#holdQueue = task.catch(() => {});
+    return task;
   }
 
   /**
