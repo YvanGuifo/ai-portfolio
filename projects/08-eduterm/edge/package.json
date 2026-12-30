@@ -16,8 +16,9 @@
     "e2e": "node e2e/run.mjs"
   },
   "devDependencies": {
-    "@fontsource-variable/bodoni-moda": "5.3.1",
-    "@fontsource-variable/hanken-grotesk": "5.3.1",
+    "@fontsource-variable/instrument-sans": "6.0.0",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
+    "@fontsource/gloock": "6.0.0",
     "@xterm/xterm": "6.0.0",
     "markdown-it": "15.2.2",
     "v86": "0.5.530",

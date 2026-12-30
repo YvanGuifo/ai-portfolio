@@ -133,7 +133,7 @@ try {
   await badge(prof, "Carla", "questions jusqu'à");
   step("fin de l'épreuve pour tous : chacun reçoit ses questions, même sans commande");
 
-  await card(prof, "Alice").getByRole("button", { name: "Agrandir" }).click();
+  await card(prof, "Alice").getByRole("button", { name: "Ouvrir" }).click();
   await card(prof, "Alice").getByRole("button", { name: /Noter|Vérifier/ }).first().click();
   await prof.locator("#v-quiz").waitFor();
   const read = await prof.locator("#v-quiz").innerText();

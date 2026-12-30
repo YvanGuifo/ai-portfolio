@@ -60,6 +60,7 @@ try {
 
   // Garder comme modèle, depuis la page.
   await prof.goto(`${BASE}/seances`);
+  await prof.locator("#current .session").getByText("Autres actions").click();
   await prof.locator("#current .session").getByRole("button", { name: "Réutiliser" }).click();
   await prof.check("#as-model input");
   assert.equal(await prof.locator("#edit-start").isVisible(), false);
@@ -132,10 +133,11 @@ try {
   await colleague.goto(`${BASE}/seances`);
   const line = colleague.locator("#current .session", { hasText: "Partagé par prof.a" });
   await line.waitFor();
+  await line.getByText("Autres actions").click();
   assert.deepEqual(await line.locator("button, a").allInnerTexts(), ["Ouvrir", "Copier le lien étudiant", "Séance suivante", "Réutiliser", "Quitter"]);
   await colleague.goto(`${BASE}/teacher?c=${group}`);
   const card = colleague.locator("[data-student=Alice]");
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await card.getByRole("button", { name: "Exporter" }).waitFor();
   assert.equal(await card.getByRole("button", { name: "Supprimer" }).isVisible(), false);
   assert.equal((await post(colleague, `${second}/grades/1`, { levels: { a: 2 }, comment: "vu" })).status, 200);

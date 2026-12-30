@@ -59,6 +59,8 @@ async function join(page, room, name, matricule, reprise) {
 /** Crée la séance suivante depuis la page, comme l'enseignant. */
 async function next(prof, after, title) {
   await prof.goto(`${BASE}/seances`);
+  await prof.locator(".session", { hasText: after }).waitFor();
+  if (await prof.locator("#current .session", { hasText: after }).count()) await prof.locator("#current .session", { hasText: after }).getByText("Autres actions").click();
   await prof.locator(".session", { hasText: after }).getByRole("button", { name: "Séance suivante" }).click();
   await prof.fill("#edit [name=title]", title);
   if (title === "Séance 2") await prof.screenshot({ path: "e2e/out/seance-suivante.png" });
@@ -128,7 +130,7 @@ try {
 
   await prof.goto(`${BASE}/teacher?c=${second}`);
   const card = prof.locator("[data-student=Alice]");
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await card.locator(".resume", { hasText: codeA }).waitFor();
   await card.getByRole("button", { name: "Vérifier" }).click();
   await prof.waitForFunction(() => document.getElementById("v-status").dataset.result || document.getElementById("v-status").textContent.startsWith("Vérification impossible"), null, { timeout: 60_000 });

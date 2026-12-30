@@ -10,19 +10,23 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
-const FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace';
+const FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace';
+// La grille du terminal se mesure sur cette police : elle doit être là avant le premier affichage.
+await document.fonts.load('16px "JetBrains Mono"').catch(() => {});
 const THEME = {
-  background: "#06151a", foreground: "#f2efe6", cursor: "#ff8a66", cursorAccent: "#06151a", selectionBackground: "#35606e",
-  black: "#1b414d", red: "#ff8f85", green: "#8be3bd", yellow: "#ffd79a", blue: "#8cc4f0", magenta: "#e3a9c8", cyan: "#86d9e0", white: "#e6e2d8",
-  brightBlack: "#7f9ca5", brightRed: "#ffb0a8", brightGreen: "#b2f2d5", brightYellow: "#ffe7bf", brightBlue: "#b4dafa", brightMagenta: "#f3c9df", brightCyan: "#b3edf1", brightWhite: "#ffffff",
+  foreground: "#f1f2f4", cursor: "#f1f2f4", cursorAccent: "#15171b", selectionBackground: "#4b5160",
+  black: "#4b5160", red: "#ff9ba8", green: "#8fdcb0", yellow: "#ffd166", blue: "#9fb0ff", magenta: "#e6b0e0", cyan: "#8fd8e6", white: "#dfe1e5",
+  brightBlack: "#9aa0ad", brightRed: "#ffbcc5", brightGreen: "#b8edcf", brightYellow: "#ffe19a", brightBlue: "#c2cdff", brightMagenta: "#f2cfee", brightCyan: "#bcebf4", brightWhite: "#ffffff",
 };
+/** Le fond suit le mode clair ou sombre de la page. */
+const theme = () => ({ ...THEME, background: getComputedStyle(document.documentElement).getPropertyValue("--screen").trim() });
 const pen = document.createElement("canvas").getContext("2d");
 pen.font = `100px ${FONT}`;
 const CHAR = pen.measureText("0").width / 100; // largeur d'un caractère, pour une police de 1 px
 
 /** Terminal dont la police s'ajuste pour que ses 100 colonnes tiennent dans la place donnée par `room`. */
 export function terminal(parent, room, options = {}) {
-  const term = new Terminal({ ...SIZE, scrollback: 2000, fontFamily: FONT, theme: THEME, ...options });
+  const term = new Terminal({ ...SIZE, scrollback: 2000, fontFamily: FONT, theme: theme(), ...options });
   term.open(parent);
   const fit = () => {
     const { width, height = Infinity, max } = room();
@@ -32,6 +36,7 @@ export function terminal(parent, room, options = {}) {
   };
   new ResizeObserver(fit).observe(parent.parentElement);
   addEventListener("resize", fit);
+  addEventListener("theme", () => (term.options.theme = theme()));
   fit();
   return term;
 }

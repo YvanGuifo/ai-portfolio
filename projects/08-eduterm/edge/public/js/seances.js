@@ -30,8 +30,24 @@ async function load() {
     shift = list.now - Date.now();
     $("problem").textContent = "";
     show();
+    arrive();
   } catch {
     $("problem").textContent = "La liste n'a pas pu être chargée. Vérifie ta connexion, puis recharge la page.";
+  }
+}
+
+/** Lien venu du tableau de bord d'une séance, comme `#partager=<séance>` : ouvre la bonne boîte, une seule fois. */
+function arrive() {
+  const [action, id] = location.hash.slice(1).split("=");
+  const room = rooms.find((r) => r.id === id);
+  if (!room) return;
+  history.replaceState(null, "", location.pathname);
+  if (action === "suite") edit(null, room, true);
+  else if (action === "reutiliser") edit(null, room);
+  else if (action === "partager" && room.mine) openShare(room);
+  else if (action === "effacement" && room.mine) {
+    edit(room);
+    form.keep.focus();
   }
 }
 
@@ -46,6 +62,7 @@ function show() {
     $(state).querySelector("ul").replaceChildren(...list.map((r) => row(r, state)));
   }
   const models = rooms.filter((r) => r.model).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+  $("n-models").textContent = models.length;
   $("models").hidden = !models.length;
   $("models").querySelector("ul").replaceChildren(...models.map(modelRow));
 }
@@ -55,6 +72,9 @@ function button(textContent, action) {
   node.addEventListener("click", () => action(node));
   return node;
 }
+
+/** Actions moins courantes, repliées pour laisser les autres en vue. */
+const others = (...actions) => el("details", { className: "others" }, el("summary", { className: "button", textContent: "Autres actions" }), el("div", { className: "actions" }, ...actions));
 
 /** Qui d'autre a accès, vu par le propriétaire ou par un collègue invité. */
 const access = (room) =>
@@ -76,9 +96,9 @@ function modelRow(room) {
   const create = button("Créer une séance", () => edit(null, room));
   create.className = "primary";
   const actions = el("div", { className: "actions" }, create, el("a", { className: "button", href: `/teacher?c=${room.id}`, textContent: "Préparer" }));
-  if (room.mine) actions.append(button("Modifier", () => edit(room)), button("Partager", () => openShare(room)), button("Supprimer", () => askRemoval(room)));
+  if (room.mine) actions.append(others(button("Modifier", () => edit(room)), button("Partager", () => openShare(room)), button("Supprimer", () => askRemoval(room))));
   else actions.append(leaving(room));
-  return el("li", { className: "panel session" },
+  return el("li", { className: "session" },
     el("div", {}, el("h3", { textContent: room.title }), el("p", { className: "dim", textContent: `Durée prévue : ${Math.round((room.until - room.starts) / 60_000)} min` }), access(room)),
     actions);
 }
@@ -96,12 +116,14 @@ function row(room, state) {
         node.textContent = "Lien copié";
       }),
     );
-  if (room.mine) actions.append(button("Modifier", () => edit(room)));
-  actions.append(button("Séance suivante", () => edit(null, room, true)), button("Réutiliser", () => edit(null, room)));
-  if (room.mine) actions.append(button("Partager", () => openShare(room)));
-  if (!room.mine) actions.append(leaving(room));
-  else if (state === "planned" && !room.students) actions.append(button("Annuler la séance", () => cancel(room)));
-  else actions.append(button("Supprimer", () => askRemoval(room)));
+  const change = room.mine ? [button("Modifier", () => edit(room)), button("Partager", () => openShare(room))] : [];
+  const again = [button("Séance suivante", () => edit(null, room, true)), button("Réutiliser", () => edit(null, room))];
+  const end = !room.mine ? leaving(room)
+    : state === "planned" && !room.students ? button("Annuler la séance", () => cancel(room))
+    : button("Supprimer", () => askRemoval(room));
+  if (state === "past") actions.append(...again, others(...change, end));
+  else if (state === "current") actions.append(...change, others(...again, end));
+  else actions.append(others(...change, ...again, end));
 
   const facts = [
     state !== "planned" || room.students ? plural(room.students, "étudiant") : "Personne n'a encore rejoint",
@@ -110,7 +132,7 @@ function row(room, state) {
   ].filter(Boolean);
   return el(
     "li",
-    { className: "panel session" },
+    { className: "session" },
     el(
       "time",
       { dateTime: new Date(room.starts).toISOString() },
@@ -127,8 +149,8 @@ function row(room, state) {
         ? el("p", { className: room.erase < Date.now() + shift + 7 * 86_400_000 ? "error" : "dim", textContent: `Effacement automatique le ${day(room.erase)}` })
         : "",
       access(room),
+      room.graded ? el("span", { className: "badge warn", textContent: "TP noté en cours" }) : "",
     ),
-    room.graded ? el("span", { className: "badge warn", textContent: "TP noté en cours" }) : "",
     actions,
   );
 }
@@ -295,5 +317,5 @@ $("logout").addEventListener("click", async () => {
 
 // Chaque lecture interroge toutes les séances : on recharge au retour sur l'onglet, et l'horloge suffit entre-temps.
 document.addEventListener("visibilitychange", () => document.hidden || load());
-setInterval(show, 60_000);
+setInterval(() => document.querySelector(".others[open]") || show(), 60_000); // ne pas refermer un menu ouvert
 load();

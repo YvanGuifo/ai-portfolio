@@ -11,6 +11,9 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 |---|---|
 | ![prise en main](docs/prise-en-main.png) | ![vérification](docs/verification.png) |
 
+Toutes les pages ont un mode clair et un mode sombre. Sans choix, elles suivent le réglage de l'appareil ; les boutons
+« Clair » et « Sombre » gardent le choix dans le navigateur. Sur petit écran, la barre des sections se replie sous « Menu ».
+
 ## Ce que voit l'enseignant
 
 - **Mes séances** : la liste de ses séances en cours, programmées et passées. Une séance se crée tout de suite
@@ -20,14 +23,14 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   présence, touches, travaux, messages, notes). Impossible pendant un TP noté. Les fichiers déjà exportés ne sont
   pas concernés. Cloudflare permet encore de
   restaurer la base [pendant 30 jours](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
-- **Supprimer un étudiant** : même chose pour une seule personne, depuis son écran agrandi. Ce n'est pas une exclusion :
+- **Supprimer un étudiant** : même chose pour une seule personne, après avoir ouvert son travail. Ce n'est pas une exclusion :
   elle peut revenir avec le lien, comme un nouvel étudiant.
 - **Effacement automatique**, au choix pour chaque séance : jamais (réglage de départ), ou 30, 90, 180 ou 365 jours après
   la fin prévue, et au plus tôt 24 h après le réglage. La date s'affiche dans la liste, en rouge les 7 derniers jours ;
   aucun courriel ne prévient. Si un étudiant est connecté ou un TP noté en cours, l'effacement attend un jour de plus.
 - **Séance suivante** pour le même groupe : chaque étudiant retrouve ses fichiers et leurs droits dans un Linux neuf, même
-  sur un autre ordinateur, avec son matricule et son code de reprise (affiché sous son terminal ; l'enseignant le voit en
-  agrandissant l'écran de l'étudiant). Un absent reprend son travail d'avant. Un TP noté part toujours d'une machine vide,
+  sur un autre ordinateur, avec son matricule et son code de reprise (affiché dans sa barre ; l'enseignant le voit en
+  ouvrant l'étudiant). Un absent reprend son travail d'avant. Un TP noté part toujours d'une machine vide,
   et son contenu n'est jamais repris.
 - **Réutiliser** une séance pour un autre groupe : cours, sujet, grille et durée sont copiés, jamais les étudiants ni leurs
   travaux. « Garder comme modèle » en fait un modèle sans date, qui reste après la suppression ou l'effacement de la
@@ -36,7 +39,8 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   la classe, prend la main, gère les cours, lance un TP noté, note et exporte. Seul le propriétaire modifie, partage ou
   supprime la séance, ou supprime un étudiant. Il peut retirer l'accès à tout moment : la page du collègue se ferme.
   Il n'y a qu'une note par étudiant : si deux enseignants notent la même copie, la dernière saisie remplace l'autre.
-- L'écran de chaque étudiant en direct, ses commandes, et un bouton pour prendre la main.
+- La classe en **Liste** (nom, matricule dessous, exercices réussis, dernière commande, activité) ou en **Écrans** (tous les
+  terminaux en direct). « Ouvrir » place le travail d'un étudiant à côté de la liste, avec un bouton pour prendre la main.
 - **À voir maintenant** : les mains levées, dans l'ordre d'appel, puis les étudiants connectés sans activité depuis
   5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être
   bloqué. Chaque écran affiche aussi le nombre de commandes et la dernière activité, mais pas de score.
@@ -56,7 +60,7 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
   `{fruit:pomme|poire}` un mot, et `{port}` répète la valeur. Un exercice est montré en séance libre ou pendant un TP
   noté, jamais les deux. Un sujet de TP noté ne change plus une fois reçu ; en séance libre, une correction arrive
   aussitôt, avec la même variante et les mêmes valeurs. L'enseignant voit l'énoncé reçu et la réponse attendue
-  dans l'écran agrandi, dans la fiche de notation et dans l'export ; l'étudiant ne reçoit jamais les réponses.
+  dans le travail ouvert, dans la fiche de notation et dans l'export ; l'étudiant ne reçoit jamais les réponses.
   « Séance suivante » garde à chacun son exercice et ses valeurs ; « Réutiliser » copie la réserve et tire de nouveau.
 - **Démarrer un TP noté** : l'enseignant choisit la durée (30 min à 2 h, une valeur libre de 1 à 480 minutes,
   ou sans limite), et chaque étudiant reçoit une machine neuve. Une alerte apparaît en cas de collage, de
@@ -68,11 +72,11 @@ Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie
 - **Compte à rebours** visible par l'enseignant et par les étudiants, qui sont prévenus à 5 minutes et à
   1 minute de la fin. « Ajouter 5 minutes » prolonge l'épreuve pour toute la classe. À zéro, les travaux
   sont remis automatiquement : c'est le relais qui tient l'heure, même si l'enseignant a fermé son onglet.
-- **Temps majoré** : sur la carte agrandie d'un étudiant, « Durée de l'épreuve » donne un quart, un tiers, la moitié ou
+- **Temps majoré** : dans le travail ouvert d'un étudiant, « Durée de l'épreuve » donne un quart, un tiers, la moitié ou
   le double de temps en plus, avant ou pendant le TP noté. Chacun voit son propre compte à rebours et son travail est remis à
   son heure ; l'épreuve se termine avec le dernier temps majoré. « Ajouter 5 minutes » augmente aussi la majoration. Le
   réglage suit l'étudiant qui entre dans la séance suivante avec son code de reprise ; sinon il est à refaire. EduTerm ne garde aucun motif et n'en dit rien aux autres étudiants,
-  mais la carte agrandie se voit si l'écran de l'enseignant est projeté.
+  mais ce réglage se voit si l'écran de l'enseignant est projeté.
 - **Exercices vérifiés automatiquement**, en séance libre : l'enseignant ajoute jusqu'à 5 tests par variante, un par ligne
   (`commande => indice`). L'étudiant clique sur « Vérifier mon travail » et lit aussitôt quels tests passent, avec l'indice
   des autres. L'enseignant voit l'avancée de la classe par exercice, sans aucun nom, et celle de chacun sur sa carte.
@@ -169,6 +173,7 @@ npm run dev                      # http://localhost:8787
 npm test                         # règles du journal, des exports et des comptes
 node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
+node e2e/apparence.mjs           # modes clair et sombre, contrastes, petits écrans, liste et écrans, raccourcis
 node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
@@ -240,6 +245,6 @@ même image, et chaque construction en produit une nouvelle.
 
 ## Licences
 
-v86 (BSD-2-Clause), xterm.js et markdown-it (MIT), polices Bodoni Moda et Hanken Grotesk (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
+v86 (BSD-2-Clause), xterm.js et markdown-it (MIT), polices Gloock, Instrument Sans et JetBrains Mono (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
 les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`. Les paquets
 Ubuntu y sont listés avec leur version (`ubuntu-packages.json`) ; leurs sources sont sur archive.ubuntu.com.

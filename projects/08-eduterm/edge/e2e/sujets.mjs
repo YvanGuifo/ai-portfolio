@@ -136,7 +136,7 @@ try {
   step("réponses, exercices du TP noté et réserve hors de portée de l'étudiant");
 
   const card = prof.locator("[data-student=Alice]");
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await card.locator(".subject summary").click();
   await card.locator(".answer", { hasText: "SECRET" }).waitFor();
   await prof.screenshot({ path: "e2e/out/sujet-enseignant.png" });
