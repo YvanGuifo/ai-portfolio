@@ -90,7 +90,8 @@ export function setupMessages(room, send, focus) {
   }
 
   /** Le relais n'a pas gardé la réponse : le texte n'est pas perdu. */
-  function refused(id, why = "Ton enseignant vient d'écrire un nouveau message : lis-le, puis envoie ta réponse.") {
+  function refused(id, why) {
+    why ??= "Ton enseignant vient d'écrire un nouveau message : lis-le, puis envoie ta réponse.";
     if (!sent || sent.id !== id) return;
     const { text } = sent;
     sent = null;

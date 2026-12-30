@@ -23,11 +23,14 @@ async function get(path) {
 
 export const presence = async (room) => (await get(`/api/rooms/${room}/presence`)).json();
 
-const presenceCsv = ({ students, absent }) =>
+/** Une colonne par date, seulement si la séance en a eu plusieurs. */
+const each = (dates, value) => (dates.length > 1 ? dates.map(value) : []);
+
+const presenceCsv = ({ students, absent, dates }) =>
   csv([
-    ["Matricule (déclaré)", "Nom", "Première connexion", "Dernière déconnexion", "Minutes connecté", "TP noté remis à", "Alertes", ...(absent ? ["Liste de la classe"] : [])],
+    ["Matricule (déclaré)", "Nom", "Première connexion", "Dernière déconnexion", "Minutes connecté", "TP noté remis à", "Alertes", ...(absent ? ["Liste de la classe"] : []), ...each(dates, (ts) => `Minutes, séance du ${stamp(ts)}`)],
     ...students.map((s) => [
-      s.matricule, s.name, stamp(s.first), s.online ? "encore en ligne" : s.last ? stamp(s.last) : "inconnue", s.minutes, stamp(s.submitted), s.alerts, ...(absent ? [s.listed ? "présent" : "hors liste"] : []),
+      s.matricule, s.name, stamp(s.first), s.online ? "encore en ligne" : s.last ? stamp(s.last) : "inconnue", s.minutes, stamp(s.submitted), s.alerts, ...(absent ? [s.listed ? "présent" : "hors liste"] : []), ...each(dates, (_, i) => s.by[i]),
     ]),
     ...(absent ?? []).map(([matricule, name]) => [matricule, name, "", "", "", "", "", "absent"]),
   ]);

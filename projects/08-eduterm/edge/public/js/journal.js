@@ -126,10 +126,11 @@ const isInt = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
  * `ms` part du début de la séance ; `attente` est le temps pris par l'affichage après la touche
  * précédente, donc la durée utile à la relecture (le temps de réflexion n'en fait pas partie).
  */
+// L'heure (e[2]) se compte depuis la création de la machine : une séance peut rouvrir des mois plus tard.
 export function validEvents(events) {
   if (!Array.isArray(events) || events.length === 0 || events.length > 500) return false;
   return events.every((e) => {
-    if (!Array.isArray(e) || !isInt(e[0], 1e7) || !isInt(e[1], 1e12) || !isInt(e[2], 1e9) || !isInt(e[3], 1e9)) return false;
+    if (!Array.isArray(e) || !isInt(e[0], 1e7) || !isInt(e[1], 1e12) || !isInt(e[2], 1e11) || !isInt(e[3], 1e9)) return false;
     if (e[4] === null) return e.length === 6 && isInt(e[5], 1e9);
     return e.length === 5 && typeof e[4] === "string" && e[4].length > 0 && e[4].length <= 20_000;
   });
@@ -253,9 +254,24 @@ export const validKeep = (days) => days === null || [30, 90, 180, 365].includes(
 /** Date d'effacement : comptée depuis la fin prévue, et jamais moins de 24 h après le réglage. */
 export const eraseTime = (until, days, now) => (days ? Math.max(until + days * DAY, now + DAY) : null);
 
+/** Hors de ses horaires, l'accès des étudiants est suspendu. Un TP noté commencé va jusqu'au bout ; un modèle ou une ancienne classe n'a pas d'horaire. */
+export const isClosed = ({ starts, until, graded, model }, now) => !model && !graded && Boolean(until) && (now < starts || now >= until);
+
+/** Nouvel horaire après une prolongation : la même séance si elle vient de finir, sinon une nouvelle date. */
+export function prolonged({ starts, until }, minutes, now) {
+  const more = minutes * 60_000;
+  if (now < until) return [starts, until + more];
+  return [now - until < 3_600_000 ? starts : now, now + more];
+}
+
+/** Minutes de présence entre `from` et `to`. Une visite sans fin connue compte pour zéro. */
+export const minutesIn = (visits, [from, to]) =>
+  Math.round(visits.reduce((sum, { came, gone }) => sum + Math.max(0, Math.min(gone ?? came, to) - Math.max(came, from)), 0) / 60_000);
+
 /** « current », « planned » ou « past ». Sans heure de fin (anciennes classes), une séance dure 2 h. */
 export function sessionState({ starts, until, graded, online }, now) {
   if (graded) return "current";
   if (now < starts) return "planned";
-  return online || now < (until ?? starts + 7_200_000) ? "current" : "past";
+  if (!until) return online || now < starts + 7_200_000 ? "current" : "past";
+  return now < until ? "current" : "past";
 }

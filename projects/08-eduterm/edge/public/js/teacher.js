@@ -70,7 +70,7 @@ function access(message) {
   if (model) document.title = "EduTerm : modèle de TP";
   for (const a of document.querySelectorAll("[data-next]")) {
     a.href = `/seances#${a.dataset.next}=${room}`;
-    a.hidden = a.dataset.next === "reutiliser" ? false : a.dataset.next === "suite" ? model : !mine || (model && a.dataset.next === "effacement");
+    a.hidden = a.dataset.next === "date" ? !closed || !mine || model : a.dataset.next === "reutiliser" ? false : a.dataset.next === "suite" ? model : !mine || (model && a.dataset.next === "effacement");
   }
 }
 
@@ -122,7 +122,7 @@ function choose(value, typed = false) {
     ? "Indique une durée entre 1 et 480 minutes."
     : value === null
       ? `Tu arrêteras l'épreuve toi-même.${extras.length ? " Sans limite de temps, le temps majoré ne s'applique pas." : ""}`
-      : `Fin prévue à ${hour(ends)}${extras.length ? `, et à ${hour(personalEnd(now, ends, Math.max(...extras)))} au plus tard pour ${learners(extras.length)}` : ""}`;
+      : `Fin prévue à ${hour(ends)}${extras.length ? `, et à ${hour(personalEnd(now, ends, Math.max(...extras)))} au plus tard pour ${learners(extras.length)}` : ""}.${until && ends > until ? " La séance sera prolongée d'autant." : ""}`;
 }
 for (const [value, text] of [[30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"], [120, "2 h"], [null, "Sans limite"]]) {
   const button = el("button", { type: "button", value: String(value), textContent: text });
@@ -153,12 +153,36 @@ $("more").addEventListener("click", () => link.send({ t: "extend", minutes: 5 })
 /** L'heure est donnée en clair : ce texte reste juste même si la page de l'étudiant se ferme avant la fin. */
 const answersState = (quiz) => (quiz ? (quiz.sent ? ", réponses reçues" : `, questions jusqu'à ${hour(quiz.ends)}`) : "");
 
+// ------------------------------------------------------------ horaire de la séance
+let until = null;
+let closed = false;
+const when = (ts) => new Date(ts).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const today = (ts) => new Date(ts).toDateString() === new Date().toDateString();
+function hours(message) {
+  ({ until, closed } = message);
+  const { starts, now } = message;
+  const early = closed && now < starts;
+  setText($("hours"), !until ? "Séance ouverte, sans heure de fin."
+    : early ? `La séance ouvre le ${when(starts)}. D'ici là, les étudiants peuvent s'inscrire, mais leur terminal reste fermé.`
+    : closed ? `Séance terminée depuis ${today(until) ? hour(until) : `le ${when(until)}`}. Les terminaux sont arrêtés, les travaux sont conservés.`
+    : `Séance ouverte jusqu'à ${hour(until)}.${graded ? " Un TP noté en cours n'est jamais coupé." : ""}`);
+  $("begin").hidden = !early;
+  $("prolong").hidden = $("longer").hidden = early;
+  $("prolong").textContent = closed ? "Rouvrir maintenant" : "Prolonger la séance";
+  document.querySelector("[data-next=date]").hidden = !mine || model || !closed;
+  if (closed) $("exam-end").textContent = "Il faut que la séance soit ouverte pour lancer une épreuve.";
+  $("graded").disabled = $("to-graded").disabled = $("to-ask").disabled = closed;
+}
+$("begin").addEventListener("click", () => link.send({ t: "begin" }));
+$("prolong").addEventListener("click", () => link.send({ t: "prolong", minutes: Number($("longer").value) }));
+
 let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 function roster(message) {
   shift = message.now - Date.now();
   graded = message.graded;
   $("title").textContent = message.title;
   exam(message);
+  hours(message);
   $("empty").hidden = message.students.length > 0 || model;
   $("model-note").hidden = !model;
   // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
@@ -191,8 +215,8 @@ function roster(message) {
     setText(card.timeNote, card.working && student.ends ? `Son épreuve se termine à ${hour(student.ends)}.` : "Compté sur la durée du TP noté, et gardé s'il reprend son travail dans la séance suivante.");
     card.state.textContent = student.submitted
       ? `rendu à ${time(student.submitted)}${answersState(student.quiz)}`
-      : student.online ? "en ligne" : "déconnecté";
-    card.state.className = `badge ${student.submitted || student.online ? "ok" : "bad"}`;
+      : student.online ? "en ligne" : closed ? "terminal arrêté" : "déconnecté";
+    card.state.className = `badge ${student.submitted || student.online ? "ok" : closed ? "" : "bad"}`;
     card.count = 0;
     card.alerts.replaceChildren();
     card.details.clear();
@@ -616,10 +640,13 @@ const countAlerts = () => ($("n-alerts").textContent = [...cards.values()].reduc
 $("presence").addEventListener("click", async () => {
   try {
     const list = await presence(room);
+    const several = list.dates.length > 1; // séance tenue à plusieurs dates
+    const day = (ts) => new Date(ts).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    const at = (ts) => (several ? `${day(ts)}, ${hour(ts)}` : hour(ts));
     $("a-rows").replaceChildren(
       ...list.students.map((s) =>
         el("tr", {}, ...[
-          s.matricule ?? "", s.listed ? s.name : `${s.name} (hors liste)`, hour(s.first), s.online ? "en ligne" : s.last ? hour(s.last) : "inconnu", `${s.minutes} min`, s.submitted ? `remis à ${hour(s.submitted)}` : "",
+          s.matricule ?? "", s.listed ? s.name : `${s.name} (hors liste)`, at(s.first), s.online ? "en ligne" : s.last ? at(s.last) : "inconnu", several ? list.dates.map((d, i) => `${day(d)} : ${s.by[i]} min`).join("\n") : `${s.minutes} min`, s.submitted ? `remis à ${hour(s.submitted)}` : "",
         ].map((textContent) => el("td", { textContent }))),
       ),
       ...(list.absent ?? []).map(([matricule, name]) => el("tr", {}, ...[matricule, name, "absent", "", "", ""].map((textContent) => el("td", { textContent })))),

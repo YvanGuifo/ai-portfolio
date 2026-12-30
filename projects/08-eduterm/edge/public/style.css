@@ -155,10 +155,14 @@ progress::-moz-progress-bar { background: var(--blue); }
 .figures { display: flex; flex-wrap: wrap; gap: .2rem 1.5rem; margin-top: .3rem; font-size: 1.1rem; }
 .figures div { display: flex; flex-direction: row-reverse; gap: .35rem; }
 .figures dd { font-weight: 700; }
+.hours { margin-top: 1rem; }
+.hours .actions { margin-top: .5rem; align-items: center; }
+.hours select { width: auto; margin: 0; }
+.desk.closed .window { opacity: .6; }
 .exam { display: grid; gap: .5rem; flex: 0 1 22rem; }
 .exam > p:first-child { font-weight: 600; }
 .big { font-size: 3.6rem; font-variant-numeric: tabular-nums; }
-.model .invite, .model .figures, .model .exam, .model #copy, .model .choice { display: none; }
+.model .invite, .model .hours, .model .figures, .model .exam, .model #copy, .model .choice { display: none; }
 #empty { padding: 3rem 0; }
 #empty h2 { font-size: 2.4rem; margin-bottom: .5rem; }
 #model-note { margin-bottom: 1.25rem; }
@@ -191,6 +195,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 /* Liste de la classe : une ligne par étudiant. « Écrans » montre toutes les cartes ; ouvrir un étudiant met son travail à côté de la liste. */
 .line { display: grid; gap: .3rem 1rem; align-items: center; padding: .6rem; border-bottom: 1px solid var(--line); }
 .list-view .line { grid-template-columns: minmax(0, 1.5fr) 7rem minmax(0, 1.2fr) minmax(0, 1.3fr) 9.5rem; }
+.list-view .line > .last { grid-column: 3; } /* sans exercice, leur colonne reste vide */
 .list-view .line.head { padding-block: .3rem .6rem; border-bottom: 2px solid var(--ink); font-weight: 600; }
 #grid:not(.list-view) .head { display: none; }
 .card.attention .line { background: var(--alert); }
@@ -244,6 +249,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 .card-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 #attendance { width: min(60rem, 96vw); }
 #attendance > * + * { margin-top: 1rem; }
+#a-rows td { white-space: pre-line; }
 .table { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: .55rem .75rem .55rem 0; text-align: left; border-bottom: 1px solid var(--line); }

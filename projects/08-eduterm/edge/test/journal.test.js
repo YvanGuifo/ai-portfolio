@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EXTRA_TIME, cleanCode, duration, homeDue, personalEnd, showCode, validExtra,
-  Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState,
+  Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState, isClosed, prolonged, minutesIn,
 } from "../public/js/journal.js";
 
 const b64 = (s) => Buffer.from(s).toString("base64");
@@ -133,10 +133,41 @@ test("une séance est programmée, en cours ou passée selon son horaire", () =>
   assert.equal(sessionState({ ...s, online: 1 }, 999), "planned", "un étudiant en avance ne démarre pas la séance");
   assert.equal(sessionState(s, 1000), "current");
   assert.equal(sessionState(s, 2000), "past");
-  assert.equal(sessionState({ ...s, online: 1 }, 2000), "current", "la séance déborde");
+  assert.equal(sessionState({ ...s, online: 1 }, 2000), "past", "une page restée ouverte ne prolonge pas la séance");
   assert.equal(sessionState({ ...s, graded: true }, 9000), "current");
   assert.equal(sessionState({ ...s, until: null }, 7_200_999), "current");
   assert.equal(sessionState({ ...s, until: null }, 7_201_000), "past");
+  assert.equal(sessionState({ ...s, until: null, online: 1 }, 7_201_000), "current");
+});
+
+test("l'accès n'est ouvert qu'aux heures de la séance, sauf TP noté, modèle ou ancienne classe", () => {
+  const s = { starts: 1000, until: 2000, graded: 0, model: 0 };
+  assert.deepEqual([999, 1000, 1999, 2000].map((now) => isClosed(s, now)), [true, false, false, true]);
+  assert.equal(isClosed({ ...s, graded: 1 }, 5000), false);
+  assert.equal(isClosed({ ...s, model: 1 }, 5000), false);
+  assert.equal(isClosed({ ...s, until: null }, 5000), false);
+});
+
+test("prolonger ajoute à la fin prévue, ou compte depuis maintenant si la séance est finie", () => {
+  const min = 60_000;
+  const s = { starts: 0, until: 90 * min };
+  assert.deepEqual(prolonged(s, 15, 80 * min), [0, 105 * min]);
+  assert.deepEqual(prolonged(s, 15, 100 * min), [0, 115 * min], "même séance si elle vient de finir");
+  assert.deepEqual(prolonged(s, 15, 150 * min), [150 * min, 165 * min], "une heure après, c'est une nouvelle date");
+});
+
+test("les minutes de présence se comptent date par date", () => {
+  const min = 60_000;
+  const visits = [{ came: 10 * min, gone: 40 * min }, { came: 50 * min, gone: null }, { came: 1000 * min, gone: 1020 * min }];
+  assert.equal(minutesIn(visits, [0, 90 * min]), 30);
+  assert.equal(minutesIn(visits, [30 * min, 1010 * min]), 20, "une visite à cheval compte pour sa part");
+  assert.equal(minutesIn(visits, [2000 * min, 3000 * min]), 0);
+});
+
+test("une touche tapée des mois après la création de la machine est acceptée", () => {
+  const months = 200 * 86_400_000;
+  assert.equal(validEvents([[1, 1, months, 0, "a"]]), true);
+  assert.equal(validEvents([[1, 1, 1e12, 0, "a"]]), false);
 });
 
 test("le début d'une séance est une date plausible", () => {
