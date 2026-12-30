@@ -6,10 +6,12 @@ const SUBJECT = 0; // les documents de cours sont numérotés à partir de 1
 /** Renvoie les fonctions qui reçoivent les documents et le sujet envoyés par le relais. */
 export function setupReader(room, onClose, onRead, runChecks) {
   const panel = $("course");
-  const select = $("course-list");
+  const nav = $("course-list");
   let courses = [];
   let subject = [];
   let shown = null; // document affiché
+  let current = 0; // exercice choisi dans la barre
+  let rows = []; // lignes de la barre : { node, state, doc, i }, avec `i` pour un exercice du sujet
 
   const list = () => (subject.length ? [{ id: SUBJECT, name: "Mon sujet" }, ...courses] : courses);
   const open = (doc) => {
@@ -31,7 +33,9 @@ export function setupReader(room, onClose, onRead, runChecks) {
       try {
         const { passed, sent } = await runChecks(exercise);
         const good = passed.filter(Boolean).length;
+        exercise.tried = true;
         if (good === passed.length) exercise.done = true;
+        mark();
         results.replaceChildren(...passed.map((ok, i) => el("li", { className: ok ? "ok" : "bad", textContent: ok ? `Test ${i + 1} réussi` : `Test ${i + 1} à revoir${exercise.checks[i].hint ? ` : ${exercise.checks[i].hint}` : ""}` })));
         state.textContent = (good === passed.length ? "Exercice réussi." : `${good} test${good > 1 ? "s" : ""} sur ${passed.length}. Corrige, puis vérifie de nouveau.`)
           + (sent ? "" : " Connexion coupée : l'enseignant n'a pas reçu ce résultat, vérifie de nouveau plus tard.");
@@ -50,11 +54,41 @@ export function setupReader(room, onClose, onRead, runChecks) {
     return nodes;
   }
 
+  /** Ligne du document affiché, et où en est chaque exercice vérifié. */
+  function mark() {
+    for (const { node, state, doc, i } of rows) {
+      if (doc.id === shown?.id && (i === undefined || i === current)) node.setAttribute("aria-current", "true");
+      else node.removeAttribute("aria-current");
+      const exercise = subject[i];
+      if (exercise?.checks) state.textContent = exercise.done ? "réussi" : exercise.tried ? "en cours" : "à faire";
+    }
+    const checked = subject.filter((e) => e.checks);
+    const done = checked.filter((e) => e.done).length;
+    $("solved").hidden = !checked.length;
+    $("solved").firstElementChild.textContent = `${done} exercice${done > 1 ? "s" : ""} réussi${done > 1 ? "s" : ""} sur ${checked.length}`;
+    Object.assign($("solved").lastElementChild, { max: checked.length || 1, value: done });
+  }
+
+  function row(doc, name, i) {
+    const state = el("span");
+    const node = el("button", { type: "button" }, name, state);
+    node.addEventListener("click", () => {
+      current = i ?? 0;
+      open(doc);
+      mark();
+      if (i !== undefined) $("course-view").firstElementChild.scrollTop = $("course-view").querySelectorAll("section")[i].offsetTop;
+      panel.scrollIntoView({ block: "nearest" });
+    });
+    rows.push({ node, state, doc, i });
+    return node;
+  }
+  const group = (title, nodes) => (nodes.length ? [el("div", { className: "rows" }, el("h2", { textContent: title }), ...nodes)] : []);
+
   function show(doc) {
     if (doc?.id === shown?.id) return;
     shown = doc;
+    mark();
     if (!doc) return void $("course-view").replaceChildren();
-    select.value = doc.id;
     $("course-tab").hidden = doc.id === SUBJECT;
     if (doc.id === SUBJECT) return void $("course-view").replaceChildren(el("div", { className: "subject", tabIndex: 0 }, ...subjectNodes()));
     onRead(doc, false);
@@ -89,22 +123,24 @@ export function setupReader(room, onClose, onRead, runChecks) {
   $("course-open").addEventListener("click", () => {
     toggle(panel.hidden);
     if (panel.hidden) onClose();
-    else select.focus();
   });
   for (const click of ["click", "auxclick"]) $("course-tab").addEventListener(click, (event) => event.button < 2 && onRead(shown, true));
-  select.addEventListener("change", () => show(list().find((d) => d.id === Number(select.value))));
   new ResizeObserver(() => dispatchEvent(new Event("resize"))).observe(panel);
 
   function refresh() {
     const docs = list();
-    select.replaceChildren(...docs.map((d) => el("option", { value: d.id, textContent: d.name })));
+    rows = [];
+    nav.replaceChildren(
+      ...group("Mon sujet", [...subject.map((e, i) => row(docs[0], e.name || `Exercice ${i + 1}`, i)), ...courses.filter((d) => d.subject).map((d) => row(d, d.name))]),
+      ...group("Cours", courses.filter((d) => !d.subject).map((d) => row(d, d.name))),
+    );
+    mark();
     $("course-open").hidden = !docs.length;
     label();
     if (panel.hidden) return;
     if (!docs.length) return toggle(false);
     const kept = docs.find((d) => d.id === shown?.id);
-    if (kept) select.value = kept.id;
-    else show(docs[0]);
+    if (!kept) show(docs[0]);
   }
 
   return {

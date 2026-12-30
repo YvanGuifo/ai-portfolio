@@ -62,6 +62,7 @@ try {
 
   const board = await teacher.context().newPage();
   await board.goto(`${BASE}/teacher?c=${room}`);
+  await board.locator("#view-screens").click();
   const card = (name) => board.locator(`[data-student="${name}"]`);
   for (const name of ["Alice", "Bob"]) await card(name).locator("code", { hasText: "false" }).first().waitFor({ state: "attached" });
   for (const who of [null, 1, 2]) {
@@ -89,7 +90,7 @@ try {
   await card("Bob").getByText(/rendu à/).waitFor({ timeout: 60_000 });
   step("refusée à un étudiant, à un autre enseignant et pendant un TP noté");
 
-  await card("Bob").getByRole("button", { name: "Agrandir" }).click();
+  await card("Bob").getByRole("button", { name: "Ouvrir" }).click();
   await card("Bob").getByRole("button", { name: "Supprimer" }).click();
   await board.locator("#r-title", { hasText: "Bob" }).waitFor();
   await board.screenshot({ path: "e2e/out/suppression-etudiant.png" });

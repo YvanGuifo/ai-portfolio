@@ -11,10 +11,12 @@ const files = {
   "node_modules/@xterm/xterm/LICENSE": "xterm/LICENSE",
   "node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs": "markdown-it/markdown-it.mjs",
   "node_modules/markdown-it/LICENSE": "markdown-it/LICENSE",
-  "node_modules/@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-opsz-normal.woff2": "fonts/bodoni-moda.woff2",
-  "node_modules/@fontsource-variable/bodoni-moda/LICENSE": "fonts/bodoni-moda-LICENSE",
-  "node_modules/@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2": "fonts/hanken-grotesk.woff2",
-  "node_modules/@fontsource-variable/hanken-grotesk/LICENSE": "fonts/hanken-grotesk-LICENSE",
+  "node_modules/@fontsource/gloock/files/gloock-latin-400-normal.woff2": "fonts/gloock.woff2",
+  "node_modules/@fontsource/gloock/LICENSE": "fonts/gloock-LICENSE",
+  "node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2": "fonts/instrument-sans.woff2",
+  "node_modules/@fontsource-variable/instrument-sans/LICENSE": "fonts/instrument-sans-LICENSE",
+  "node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2": "fonts/jetbrains-mono.woff2",
+  "node_modules/@fontsource-variable/jetbrains-mono/LICENSE": "fonts/jetbrains-mono-LICENSE",
 };
 for (const [from, to] of Object.entries(files)) {
   const dest = new URL(`public/vendor/${to}`, root);

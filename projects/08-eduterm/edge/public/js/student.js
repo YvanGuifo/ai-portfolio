@@ -14,7 +14,7 @@ const term = terminal($("term"), () => {
   const beside = !$("course").hidden && matchMedia("(min-width: 60.01rem)").matches; // cours à côté, et non au-dessus
   return {
     width: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24 - (beside ? $("course").offsetWidth + 16 : 0),
-    height: innerHeight - document.querySelector("header").offsetHeight - 160,
+    height: innerHeight - $("top").offsetHeight - (matchMedia("(max-width: 70rem)").matches ? document.querySelector("header").offsetHeight : 0) - 210,
     max: 22,
   };
 });

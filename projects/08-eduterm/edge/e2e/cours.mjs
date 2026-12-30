@@ -94,7 +94,7 @@ try {
   await student.keyboard.type("echo a-cote-$((3*7))\n", { delay: 20 });
   await student.locator("#term .xterm-rows", { hasText: "a-cote-21" }).waitFor();
   await student.screenshot({ path: "e2e/out/cours-etudiant.png" });
-  await student.selectOption("#course-list", "2");
+  await student.locator("#course-list button").nth(2 - 1).click();
   await student.frameLocator("#course-view iframe").locator("h1", { hasText: "Cours en ligne" }).waitFor();
   assert.ok(student.url().startsWith(BASE)); // la page web n'a pas pu remplacer celle du terminal
   assert.equal(await student.locator("#course-tab").getAttribute("href"), WEB);
@@ -116,10 +116,10 @@ try {
   await teacher.locator("#c-list li", { hasText: "en ligne" }).getByRole("checkbox").check();
   await teacher.waitForTimeout(500);
   await teacher.click("#c-close");
-  await student.selectOption("#course-list", "1");
+  await student.locator("#course-list button").nth(1 - 1).click();
   await teacher.click("#graded");
   await teacher.click("#go");
-  await student.waitForFunction(() => document.getElementById("course-list").options.length === 1);
+  await student.waitForFunction(() => document.querySelectorAll("#course-list button").length === 1);
   assert.equal(await student.locator("#course-view iframe").getAttribute("src"), WEB);
   assert.equal(await status(student, `/api/rooms/${room}/course/1`), 404);
   assert.equal(await status(teacher, `/api/rooms/${room}/course/1`), 200);
@@ -130,13 +130,13 @@ try {
   await teacher.fill("#courses [name=name]", "Ajout tardif");
   await teacher.click("#c-add");
   await teacher.locator("#c-state", { hasText: "caché aux étudiants" }).waitFor();
-  assert.equal(await student.locator("#course-list option").count(), 1);
+  assert.equal(await student.locator("#course-list button").count(), 1);
   await teacher.locator("#c-list li", { hasText: "Ajout tardif" }).getByRole("button", { name: "Retirer" }).click();
   await teacher.locator("#c-list li", { hasText: "Ajout tardif" }).waitFor({ state: "detached" });
   await teacher.click("#c-close");
   await student.waitForFunction(() => document.getElementById("boot").classList.contains("done"), null, { timeout: 60_000 });
   await teacher.click("#graded");
-  await student.waitForFunction(() => document.getElementById("course-list").options.length === 2);
+  await student.waitForFunction(() => document.querySelectorAll("#course-list button").length === 2);
   assert.equal(await status(student, `/api/rooms/${room}/course/1`), 200);
   step("TP noté : seul le document autorisé reste, les autres reviennent à la fin");
 

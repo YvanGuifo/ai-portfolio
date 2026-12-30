@@ -106,12 +106,14 @@ try {
   assert.deepEqual(await agenda.locator("#planned h3").allInnerTexts(), ["Droits", "Processus"]);
   assert.deepEqual(await agenda.locator("#past h3").allInnerTexts(), ["Révisions"]);
   assert.match(await agenda.locator("#planned .session").first().innerText(), /de 14:00 à 15:30/);
+  await agenda.locator("#planned .session").first().getByText("Autres actions").click();
   await agenda.locator("#planned .session").first().getByRole("button", { name: "Modifier" }).click();
   await agenda.fill("#edit [name=title]", "Droits et <b>groupes</b>");
   await agenda.fill("#edit [name=minutes]", "60");
   await agenda.click("#edit .primary");
   await agenda.locator("#planned .session", { hasText: "Droits et <b>groupes</b>" }).getByText("de 14:00 à 15:00").waitFor();
   await agenda.screenshot({ path: "e2e/out/seances.png" });
+  await agenda.locator("#planned .session").last().getByText("Autres actions").click();
   await agenda.locator("#planned .session").last().getByRole("button", { name: "Annuler" }).click();
   await agenda.waitForFunction(() => document.getElementById("n-planned").textContent === "1");
   const stranger = await open("inconnu", `${BASE}/seances`);
@@ -199,6 +201,7 @@ try {
   await Promise.all([ready(alice), ready(bob)]);
   step("deux étudiants connectés, Linux démarré");
 
+  await teacher.click("#view-screens");
   await type(alice, "echo bonjour-$((40+2))");
   await waitScreen(alice, "#term", "bonjour-42");
   await waitScreen(teacher, "[data-student=Alice]", "bonjour-42");
@@ -211,7 +214,7 @@ try {
   step("l'enseignant voit l'écran et la commande d'Alice");
 
   const card = teacher.locator("[data-student=Alice]");
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await card.getByRole("button", { name: "Prendre la main" }).click();
   await alice.locator("#control").waitFor({ state: "visible" });
   await teacher.keyboard.type("echo aide-$((1+6))\n", { delay: 25 });
@@ -220,7 +223,7 @@ try {
   await teacher.screenshot({ path: "e2e/out/prise-en-main.png" });
   await card.getByRole("button", { name: "Rendre la main" }).click();
   await alice.locator("#control").waitFor({ state: "hidden" });
-  await card.getByRole("button", { name: "Réduire" }).click();
+  await card.getByRole("button", { name: "Fermer" }).click();
   step("prise en main : la commande de l'enseignant s'exécute chez Alice");
 
   // Mains levées : ordre d'appel, survie au rechargement, baissées par l'un ou par l'autre.
@@ -440,6 +443,7 @@ try {
   await teacher.locator("#m-state", { hasText: /^Enregistré\./ }).waitFor();
   await teacher.click("#v-close");
   await teacher.reload();
+  await teacher.click("#view-screens"); // « Noter » est sur le panneau de l'étudiant
   await teacher.locator("[data-student=Alice]").getByRole("button", { name: "Noter" }).click();
   await teacher.locator("#m-total", { hasText: "11,33 / 20" }).waitFor();
   assert.equal(await teacher.inputValue("#mark textarea"), "=Bon <b>travail</b>");

@@ -83,6 +83,7 @@ try {
   await alice.waitForTimeout(9000); // les touches partent au relais toutes les 8 s
 
   await prof.goto(`${BASE}/teacher?c=${room}`);
+  await prof.locator("[data-student=Alice]").getByRole("button", { name: "Ouvrir" }).click();
   await prof.locator("[data-student=Alice]").getByRole("button", { name: "Vérifier" }).click();
   await prof.locator("#player").waitFor({ timeout: 60_000 });
   const marks = (await prof.locator("#p-marks button").evaluateAll((list) => list.map((b) => [b.dataset.kind, b.children[2].textContent])));

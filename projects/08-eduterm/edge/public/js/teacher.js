@@ -63,6 +63,10 @@ function access(message) {
   ({ mine, model } = message);
   document.body.classList.toggle("model", model);
   if (model) document.title = "EduTerm : modèle de TP";
+  for (const a of document.querySelectorAll("[data-next]")) {
+    a.href = `/seances#${a.dataset.next}=${room}`;
+    a.hidden = a.dataset.next === "reutiliser" ? false : a.dataset.next === "suite" ? model : !mine || (model && a.dataset.next === "effacement");
+  }
 }
 
 const time = (ts) => new Date(ts).toLocaleTimeString("fr-FR");
@@ -95,6 +99,7 @@ function exam({ began, ends, now, students }) {
     : ends ? `Remise automatique à ${hour(ends)}${late.length ? `, puis à ${hour(last)} au plus tard pour ${learners(late.length)}` : ""}` : `Commencé à ${hour(began)}, sans limite de temps`;
   $("graded").textContent = graded ? "Terminer maintenant" : "Démarrer un TP noté";
   $("graded").classList.toggle("primary", !graded);
+  $("to-graded").textContent = $("graded").textContent;
   $("more").hidden = !graded || !ends || over;
 }
 
@@ -120,6 +125,11 @@ for (const [value, text] of [[30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "
   $("choices").append(button);
 }
 $("minutes").addEventListener("input", () => choose($("minutes").valueAsNumber, true));
+$("to-graded").addEventListener("click", () => $("graded").click());
+$("to-ask").addEventListener("click", () => {
+  $("graded").click();
+  $("ask").focus();
+});
 $("graded").addEventListener("click", () => {
   if (graded) {
     const cut = late.length ? ` Attention : ${learners(late.length)} ${late.length > 1 ? "perdront" : "perdra"} le temps qui reste.` : "";
@@ -149,7 +159,10 @@ function roster(message) {
   // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
   for (const id of ["say-all", "export"]) $(id).hidden = !message.students.length;
   $("presence").hidden = !message.students.length && !message.absent;
-  $("class-manage").hidden = model;
+  $("class-manage").hidden = $("to-graded").hidden = model;
+  $("to-ask").hidden = model || graded;
+  $("to-time").hidden = $("to-review").hidden = !message.students.length;
+  document.querySelector(".choice").hidden = $("grid").querySelector(".head").hidden = !message.students.length;
   $("class-manage").textContent = message.absent === null ? "Liste de la classe" : `Liste de la classe (${message.absent} absent${message.absent > 1 ? "s" : ""})`;
   $("grades").hidden = !message.students.length && !model;
   const present = new Set(message.students.map((s) => s.id));
@@ -216,10 +229,12 @@ function look() {
   const rows = [];
   for (const card of cards.values()) {
     const why = attention(card, now);
-    setText(card.progress, `${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}${!graded && card.exercises.length ? `, exercices réussis : ${card.exercises.filter((e) => e.done).length} sur ${card.exercises.length}` : ""}`);
     card.raised.hidden = card.lower.hidden = !card.hand;
+    setText(card.why, card.hand ? `main levée ${ago(now - card.hand)}${card.online ? "" : ", déconnecté"}` : why ?? "");
+    setText(card.progress, `${why && !card.hand ? `${why}. ` : ""}${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}`);
+    card.node.classList.toggle("attention", Boolean(card.hand || why));
+    squares(card);
     if (!card.hand && !why) continue;
-    setText(card.why, card.hand ? `main levée ${ago(now - card.hand)}${card.online ? "" : ", déconnecté"}` : why);
     card.row.classList.toggle("raised", Boolean(card.hand));
     rows.push(card);
   }
@@ -232,6 +247,16 @@ function look() {
   setText($("n-hands"), String(hands));
   if (!model) document.title = `${hands ? `(${hands}) ` : ""}EduTerm : ma classe`;
   $("look").hidden = !rows.length;
+}
+
+/** Un carré par exercice vérifié, plein s'il est réussi. */
+function squares(card) {
+  const list = graded ? [] : card.exercises;
+  const label = `exercices réussis : ${list.filter((e) => e.done).length} sur ${list.length}`;
+  card.squares.hidden = !list.length;
+  if (card.squares.ariaLabel === label) return;
+  card.squares.ariaLabel = label;
+  card.squares.replaceChildren(...list.map((e) => el("i", { className: e.done ? "done" : "", title: e.title ?? "" })));
 }
 
 /** Résultat d'un étudiant à un exercice vérifié : remplace le précédent. */
@@ -249,8 +274,8 @@ function solved() {
   $("progress").hidden = !rows.length;
   $("progress-list").replaceChildren(...rows.map((r) => {
     const text = `${r.solved} sur ${r.received}${r.tried ? `, ${r.tried} en cours d'essai` : ""}`;
-    return el("li", {}, el("span", { textContent: r.title }), el("strong", { textContent: text }),
-      el("progress", { max: r.received, value: r.solved, ariaLabel: `${r.title} : ${text}` }));
+    return el("li", {}, el("p", {}, el("b", { textContent: r.solved }), text.slice(String(r.solved).length)),
+      el("progress", { max: r.received, value: r.solved, ariaLabel: `${r.title} : ${text}` }), el("strong", { textContent: r.title }));
   }));
 }
 setInterval(look, 10_000);
@@ -262,7 +287,7 @@ function write(card) {
   recipient = card;
   say.reset();
   say.querySelector(".error").textContent = "";
-  $("say-title").textContent = card ? `Écrire à ${card.name}` : "Écrire à la classe";
+  $("say-title").textContent = card ? `Écrire à ${identity(card)}` : "Écrire à la classe";
   $("say-note").textContent = card ? "Seul cet étudiant verra le message." : "Le message s'affiche chez tous les étudiants. Un absent le verra en se connectant.";
   $("say").showModal();
 }
@@ -279,16 +304,22 @@ function said() {
 $("say-all").addEventListener("click", () => write(null));
 $("say-close").addEventListener("click", () => $("say").close());
 
+/** Nom et matricule : l'enseignant reconnaît l'étudiant par l'un ou par l'autre. */
+const identity = ({ name, matricule }) => (matricule ? `${name}, matricule ${matricule}` : name);
+const number = (matricule) => (matricule ? el("span", { className: "matricule", textContent: `Matricule ${matricule}` }) : "");
+
 function createCard({ id, name, matricule, code }) {
   const card = {
     id,
     name,
+    matricule,
     controlled: false,
     exercises: [], // exercices vérifiés de la séance libre
     state: el("span", { className: "badge" }),
     badge: el("span", { className: "badge warn", hidden: true }),
     shown: el("div", { className: "last dim" }),
-    progress: el("div", { className: "dim" }),
+    progress: el("div", { className: "activity dim" }),
+    squares: el("div", { className: "squares", role: "img" }),
     raised: el("span", { className: "badge hand", textContent: "main levée", hidden: true }),
     lower: el("button", { textContent: "Baisser la main", hidden: true }),
     write: el("button", { textContent: "Écrire" }),
@@ -300,8 +331,8 @@ function createCard({ id, name, matricule, code }) {
     details: new Map(), // numéro d'alerte → texte, complété au retour de l'étudiant
     out: el("span", { className: "badge warn", hidden: true }),
     screen: el("div", { className: "term" }),
-    open: el("button", { textContent: "Agrandir" }),
-    control: el("button", { textContent: "Prendre la main", hidden: true }),
+    open: el("button", { textContent: "Ouvrir", ariaExpanded: "false" }),
+    control: el("button", { className: "primary", textContent: "Prendre la main", hidden: true }),
     verify: el("button", { textContent: "Vérifier" }),
     reset: el("button", { textContent: "Réinitialiser", hidden: true }),
     save: el("button", { textContent: "Exporter", hidden: true }),
@@ -310,26 +341,38 @@ function createCard({ id, name, matricule, code }) {
     outside: el("span", { className: "badge bad", textContent: "hors liste", hidden: true }),
     timeNote: el("span", { className: "dim" }),
   };
+  card.duration = el("details", { className: "resume extra" }, el("summary", { textContent: "Durée de l'épreuve" }), el("label", {}, "Temps majoré en TP noté", card.time), card.timeNote);
   card.node = el(
     "section",
-    { className: "panel card" },
-    el("div", { className: "card-head" }, el("strong", { textContent: name }, matricule ? el("span", { className: "dim", textContent: matricule }) : ""), card.outside, card.raised, card.out, card.state, card.badge),
-    el("div", { className: "actions" }, card.open, card.lower, card.write, card.control, card.verify, card.grade, card.save, card.reset, card.remove),
-    card.progress,
-    el("div", { className: "window" }, card.screen),
+    { className: "card" },
     el(
       "div",
-      { className: "details" },
-      card.subject,
-      el("div", {}, el("h2", { textContent: "Commandes déclarées" }), card.commands),
-      el("div", {}, el("h2", { textContent: "Alertes et navigation" }), card.alerts),
+      { className: "line" },
+      el("div", { className: "names" }, el("strong", { textContent: name }), number(matricule), card.outside, card.raised, card.out, card.state, card.badge),
+      card.squares,
+      card.shown,
+      card.progress,
+      el("div", { className: "actions" }, card.lower, card.open),
     ),
-    el("details", { className: "resume extra" }, el("summary", { textContent: "Durée de l'épreuve" }), el("label", {}, "Temps majoré en TP noté", card.time), card.timeNote),
-    el("p", { className: "dim resume", textContent: `Code de reprise, à redonner s'il est perdu : ${showCode(code)}` }),
-    card.shown,
+    el(
+      "div",
+      { className: "detail" },
+      el("div", { className: "about" }, el("h2", { textContent: name }), number(matricule)),
+      el("div", { className: "window" }, card.screen),
+      el("div", { className: "actions" }, card.control, card.write, card.verify, card.grade, card.save, card.reset, card.remove),
+      card.duration,
+      el(
+        "div",
+        { className: "details" },
+        card.subject,
+        el("div", {}, el("h3", { textContent: "Commandes déclarées" }), card.commands),
+        el("div", {}, el("h3", { textContent: "Alertes et navigation" }), card.alerts),
+      ),
+      el("p", { className: "dim resume", textContent: `Code de reprise, à redonner s'il est perdu : ${showCode(code)}` }),
+    ),
   );
-  const go = el("button", {}, el("strong", { textContent: name }), card.why);
-  go.addEventListener("click", () => (opened === card ? card.node.scrollIntoView({ block: "start" }) : toggle(card)));
+  const go = el("button", {}, el("strong", { textContent: name }), number(matricule), card.why);
+  go.addEventListener("click", () => (opened === card ? reveal(card) : toggle(card)));
   card.row = el("li", {}, go);
   card.node.dataset.student = name;
   $("grid").append(card.node);
@@ -357,10 +400,11 @@ function createCard({ id, name, matricule, code }) {
     removed = card;
     removal.reset();
     removal.querySelector(".error").textContent = "";
-    $("r-title").textContent = `Supprimer ${name} de la séance ?`;
+    $("r-title").textContent = `Supprimer ${identity(card)} de la séance ?`;
     $("remove").showModal();
   });
   cards.set(id, card);
+  layout();
   return card;
 }
 
@@ -391,25 +435,57 @@ function forget(card) {
   if (reviewed === card) $("verify").close();
   card.term.dispose();
   card.node.remove();
+  layout();
 }
+
+/** « Liste » ou « Écrans » ; un étudiant ouvert s'affiche toujours à côté de la liste. */
+let screens = false;
+function layout() {
+  $("grid").style.setProperty("--students", cards.size); // une ligne chacun ; le travail ouvert occupe toute la hauteur
+  $("grid").className = opened ? "list-view opened" : screens ? "screens" : "list-view";
+  $("view-list").ariaPressed = String(!screens);
+  $("view-screens").ariaPressed = String(screens);
+}
+for (const id of ["view-list", "view-screens"])
+  $(id).addEventListener("click", () => {
+    screens = id === "view-screens";
+    if (opened) toggle(opened);
+    layout();
+  });
+
+// Ouvert, `card.node` n'a plus de boîte à lui : on vise son écran.
+const reveal = (card) => card.node.querySelector(".detail").scrollIntoView({ block: "start" });
+
+/** Raccourcis de la barre : ils partent de l'étudiant ouvert, sinon du premier. */
+const chosen = () => opened ?? cards.values().next().value;
+$("to-review").addEventListener("click", () => review(chosen()));
+$("to-time").addEventListener("click", () => {
+  const card = chosen();
+  if (opened !== card) toggle(card);
+  card.duration.open = true;
+  card.time.focus();
+});
 
 function toggle(card) {
   const previous = opened;
   if (previous) {
     setControl(previous, false);
     previous.node.classList.remove("open");
-    previous.open.textContent = "Agrandir";
+    previous.open.textContent = "Ouvrir";
+    previous.open.ariaExpanded = "false";
     previous.control.hidden = previous.reset.hidden = previous.save.hidden = previous.remove.hidden = true;
   }
   opened = previous === card ? null : card;
   if (opened) {
     card.node.classList.add("open");
-    card.open.textContent = "Réduire";
+    card.open.textContent = "Fermer";
+    card.open.ariaExpanded = "true";
     card.control.hidden = card.reset.hidden = card.save.hidden = false;
     card.remove.hidden = !mine;
     history(card);
-    card.node.scrollIntoView({ block: "start" });
   }
+  layout();
+  if (opened) reveal(card);
   link.send({ t: "watch", s: opened?.id ?? null });
 }
 
@@ -545,7 +621,7 @@ async function review(card) {
   reviewed = card;
   await closeVerify();
   if (reviewed !== card) return;
-  $("v-title").textContent = `Travail : ${card.name}`;
+  $("v-title").textContent = `Travail : ${identity(card)}`;
   $("v-status").textContent = "Lance la vérification pour rejouer ses touches, revoir son travail et explorer sa machine.";
   $("v-run").hidden = false;
   $("v-save").hidden = true;

@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EduTerm : mes séances</title><link rel="icon" href="/img/icone.svg"><link rel="stylesheet" href="/style.css"><script type="module" src="/js/seances.js"></script></head>
+<title>EduTerm : mes séances</title><link rel="icon" href="/img/icone.svg"><script src="/js/theme.js"></script><link rel="stylesheet" href="/style.css"><script type="module" src="/js/seances.js"></script></head>
 <body class="teacher">
-<div class="summit">
-<header><a class="brand" href="/">EduTerm</a><span class="grow"></span><span id="login" class="badge"></span><button id="password">Mot de passe</button><button id="logout">Se déconnecter</button></header>
-<div class="agenda"><div><h1>Mes séances</h1>
-<dl class="figures"><div><dt>en cours</dt><dd id="n-current">0</dd></div><div><dt>programmées</dt><dd id="n-planned">0</dd></div><div><dt>passées</dt><dd id="n-past">0</dd></div></dl></div>
-<button id="new" class="primary">Nouvelle séance</button></div>
-</div>
+<header class="bar"><a class="brand" href="/">EduTerm</a><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
+<div id="fold" class="fold"><button id="new" class="primary">Nouvelle séance</button>
+<nav class="rows" aria-labelledby="list-title"><h2 id="list-title">Mes séances</h2><a href="#current">En cours <span id="n-current">0</span></a><a href="#planned">Programmées <span id="n-planned">0</span></a><a href="#past">Passées <span id="n-past">0</span></a><a href="#models">Modèles de TP <span id="n-models">0</span></a></nav>
+<div class="rows"><h2>Mon compte</h2><p id="login" class="state"></p><button id="password">Changer de mot de passe</button><button id="logout">Se déconnecter</button></div>
+<div class="theme" role="group" aria-label="Affichage"><button type="button" data-mode-set="light">Clair</button><button type="button" data-mode-set="dark">Sombre</button></div></div></header>
 <main>
+<h1 class="agenda">Mes séances</h1>
 <p id="problem" class="error" role="alert"></p>
 <div id="empty" hidden><h2>Aucune séance pour l'instant.</h2><p>Crée la première : elle peut commencer tout de suite ou plus tard.</p></div>
 <section id="current" class="sessions" hidden><h2>En cours</h2><ul></ul></section>

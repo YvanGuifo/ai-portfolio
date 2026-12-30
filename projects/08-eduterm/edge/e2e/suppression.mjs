@@ -63,6 +63,7 @@ try {
 
   await teacher.goto(`${BASE}/seances`);
   const card = teacher.locator(".session", { hasText: "TP à effacer" });
+  await card.getByText("Autres actions").click();
   await card.getByRole("button", { name: "Supprimer" }).click();
   await teacher.locator("#r-count", { hasText: "1 étudiant" }).waitFor();
   await teacher.screenshot({ path: "e2e/out/suppression.png" });

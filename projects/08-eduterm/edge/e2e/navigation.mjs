@@ -45,7 +45,7 @@ const hide = (page, on) =>
     Object.defineProperty(document, "hidden", { configurable: true, get: () => on });
     document.dispatchEvent(new Event("visibilitychange"));
   }, on);
-const trail = (page) => page.locator("[data-student=Alice] .details div:has(> h2:text('navigation')) > ul > li");
+const trail = (page) => page.locator("[data-student=Alice] .details div:has(> h3:text('navigation')) > ul > li");
 const booted = (page) => page.waitForFunction(() => document.getElementById("boot").classList.contains("done"), null, { timeout: 60_000 });
 
 try {
@@ -67,7 +67,7 @@ try {
   await booted(student);
   assert.match(await student.locator("main > p.dim").innerText(), /sorties de cette page sont transmis/);
   const card = teacher.locator("[data-student=Alice]");
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   const badge = card.locator(".badge", { hasText: "hors de la page" });
 
   // Lire le cours à côté du terminal n'est pas une sortie, même avec un clic dans le PDF.
@@ -94,6 +94,7 @@ try {
   assert.equal(await student.evaluate(() => document.hasFocus()), false);
   await hide(student, true);
   await badge.waitFor();
+  assert.ok(await badge.evaluate((e) => e.scrollWidth <= e.clientWidth), "l'étiquette déborde sous le bouton");
   await trail(teacher).filter({ hasText: "onglet quitté" }).filter({ hasText: "pas encore revenu" }).waitFor();
   await teacher.waitForTimeout(1500);
   await hide(student, false);
@@ -131,7 +132,7 @@ try {
   await badge.waitFor();
   await student.bringToFront();
   await badge.waitFor({ state: "hidden" });
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await trail(teacher).filter({ hasText: /absent \d+ s/ }).waitFor();
 
   // Page fermée pendant une absence.

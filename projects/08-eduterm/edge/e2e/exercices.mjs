@@ -131,7 +131,7 @@ try {
   await alice.waitForTimeout(500);
   assert.equal((await verify(alice, 0)).state, "Exercice réussi.");
   await prof.locator("#progress-list li", { hasText: "Exercice 1 : Lignes" }).filter({ hasText: "1 sur 2" }).waitFor();
-  await prof.locator("[data-student=Alice]", { hasText: "exercices réussis : 1 sur 2" }).waitFor();
+  await prof.locator("[data-student=Alice]").getByRole("img", { name: "exercices réussis : 1 sur 2" }).waitFor();
   await prof.locator("#progress").scrollIntoViewIfNeeded();
   await prof.screenshot({ path: "e2e/out/exercices-classe.png" });
   step("indices, puis réussite ; l'enseignant voit l'avancée en direct");
@@ -154,7 +154,7 @@ try {
   step("rechargement : même machine, réussite gardée");
 
   const card = prof.locator("[data-student=Alice]");
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await card.locator(".subject summary").click();
   await card.getByText(/Vérification : réussie à .*, 3 essais\./).waitFor();
   await prof.screenshot({ path: "e2e/out/exercices-enseignant.png" });

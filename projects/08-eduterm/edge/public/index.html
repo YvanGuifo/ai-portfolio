@@ -1,12 +1,14 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EduTerm</title><link rel="icon" href="/img/icone.svg"><link rel="stylesheet" href="/style.css"><script type="module" src="/js/home.js"></script></head>
+<title>EduTerm</title><link rel="icon" href="/img/icone.svg"><script src="/js/theme.js"></script><link rel="stylesheet" href="/style.css"><script type="module" src="/js/home.js"></script></head>
 <body class="home">
-<header><a class="brand" href="/">EduTerm</a><span class="badge">maquette</span></header>
+<header class="bar"><a class="brand" href="/">EduTerm</a><span class="badge">maquette</span><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
+<div id="fold" class="fold"><ul class="facts"><li><strong>Rien à installer</strong>Linux démarre dans l'onglet de l'étudiant.</li><li><strong>Écrans en direct</strong>L'enseignant peut prendre la main pour aider.</li><li><strong>TP noté chronométré</strong>Remise automatique, puis relecture touche par touche.</li></ul>
+<div class="theme" role="group" aria-label="Affichage"><button type="button" data-mode-set="light">Clair</button><button type="button" data-mode-set="dark">Sombre</button></div></div></header>
 <main>
 <div class="intro"><h1>Toute une classe sous Linux, dans le navigateur.</h1>
 <p>Chaque étudiant a son propre terminal. L'enseignant voit tous les écrans en direct.</p></div>
-<div class="panel entry">
+<div class="entry">
 <div class="tabs" role="group" aria-label="Je suis"><button id="as-student" type="button" aria-pressed="true">Étudiant</button><button id="as-teacher" type="button" aria-pressed="false">Enseignant</button></div>
 <form id="join"><label>Code de la classe<input name="room" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>Prénom et nom<input name="name" required maxlength="60" autocomplete="name"></label><label>Matricule<input name="matricule" required maxlength="30" autocomplete="off" spellcheck="false"></label><div id="again" hidden><label>Code de reprise<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="again-note"></label><p id="again-note" class="dim">Cette séance en suit une autre. Ton code, affiché sous ton terminal la dernière fois, te rend tes fichiers.</p><label class="tick"><input name="fresh" type="checkbox">Je commence de zéro, sans fichiers à reprendre</label></div><button class="primary">Rejoindre la classe</button><a id="back" class="button" hidden></a><p class="error" role="alert"></p></form>
 <form id="sign" hidden><p id="sign-note" class="dim"></p>
@@ -18,7 +20,6 @@
 <p class="modes"><button type="button" class="link" data-mode="login">J'ai déjà un compte</button><button type="button" class="link" data-mode="register">Créer mon compte</button><button type="button" class="link" data-mode="reset">Mot de passe oublié</button></p></form>
 </div>
 </main>
-<ul class="facts"><li><strong>Rien à installer</strong>Linux démarre dans l'onglet de l'étudiant.</li><li><strong>Écrans en direct</strong>L'enseignant peut prendre la main pour aider.</li><li><strong>TP noté chronométré</strong>Remise automatique, puis relecture touche par touche.</li></ul>
 <dialog id="rescue" aria-labelledby="rescue-title"><h2 id="rescue-title">Garde ce code de secours</h2>
 <p>Il remplace ton mot de passe si tu l'oublies. Il ne sera plus affiché, et personne ne pourra te le redonner.</p>
 <p><code id="rescue-code"></code></p>

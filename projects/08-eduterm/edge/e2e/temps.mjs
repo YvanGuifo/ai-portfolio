@@ -47,7 +47,7 @@ const near = (value, expected, what) => assert.ok(Math.abs(value - expected) <= 
 const handedIn = (page, timeout) => page.locator("#notice", { hasText: "TP remis" }).waitFor({ timeout });
 async function give(prof, name, value) {
   const card = prof.locator(".card", { hasText: name });
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await card.getByText("Durée de l'épreuve").click();
   await card.getByLabel("Temps majoré en TP noté").selectOption(value);
   return card;
@@ -71,7 +71,7 @@ try {
   const card = await give(prof, "Bob", "60");
   await prof.reload();
   await prof.locator(".card").nth(2).waitFor();
-  await card.getByRole("button", { name: "Agrandir" }).click();
+  await card.getByRole("button", { name: "Ouvrir" }).click();
   await card.getByText("Durée de l'épreuve").click();
   assert.equal(await card.getByLabel("Temps majoré en TP noté").inputValue(), "60", "le réglage est gardé");
   step("réglage enregistré sur la carte de l'étudiant");

@@ -124,12 +124,12 @@ try {
   await prof.click("#subject-manage");
   await add(prof, { name: "annexe.pdf", mimeType: "application/pdf", buffer: pdf }, "1");
   await item(prof, "annexe").waitFor();
-  await alice.waitForFunction(() => document.getElementById("course-list").options.length === 2);
+  await alice.waitForFunction(() => document.querySelectorAll("#course-list button").length === 2);
   assert.equal(await alice.locator("#course-view iframe").getAttribute("src"), `${api}/course/3`);
   await item(prof, "Épreuve 1").getByRole("combobox").selectOption("0");
-  await alice.waitForFunction(() => document.getElementById("course-list").options.length === 1);
+  await alice.waitForFunction(() => document.querySelectorAll("#course-list button").length === 1);
   await item(prof, "Épreuve 1").getByRole("combobox").selectOption("1");
-  await alice.waitForFunction(() => document.getElementById("course-list").options.length === 2);
+  await alice.waitForFunction(() => document.querySelectorAll("#course-list button").length === 2);
   await prof.click("#s-close");
   await prof.click("#graded");
   await doc.locator("h1", { hasText: "Entraînement" }).waitFor();
