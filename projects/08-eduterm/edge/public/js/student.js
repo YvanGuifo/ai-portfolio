@@ -1,6 +1,7 @@
 import { gzip } from "./archive.js";
 import { AWAY_MS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
+import { setupMessages } from "./messages.js";
 import { setupReader } from "./reader.js";
 import { $, connect, countdown, el, showState, terminal } from "./ui.js";
 
@@ -136,20 +137,7 @@ $("hand").addEventListener("click", () => {
   $("raised").textContent = "Connexion coupée : ton appel n'est pas parti. Réessaie dans un instant.";
 });
 
-const READ = `lu_${room}`; // dernier message lu, pour ne pas le remontrer après un rechargement
-let shownMessage = Number(localStorage.getItem(READ));
-function announce({ id, ts, text }) {
-  if (id <= shownMessage) return;
-  shownMessage = id;
-  const read = el("button", { textContent: "J'ai lu" });
-  const node = el("li", { className: "banner" }, el("div", {}, el("strong", { textContent: `Message de l'enseignant, ${hour(ts)}` }), el("p", { textContent: text })), read);
-  read.addEventListener("click", () => {
-    node.remove();
-    if (!$("messages").childElementCount) localStorage.setItem(READ, shownMessage);
-    term.focus();
-  });
-  $("messages").append(node);
-}
+const messages = setupMessages(room, (data) => link.send(data), () => term.focus());
 
 // Sortie de la page. Un clic dans le cours affiché à côté n'en est pas une : hasFocus() reste vrai.
 let away = null; // "onglet", "fenêtre", ou null si l'étudiant est sur la page
@@ -181,8 +169,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       clock(null);
       reader.courses([]);
       reader.subject([]);
-      localStorage.removeItem(READ);
-      $("messages").replaceChildren();
+      messages.clear();
       if (state === "supprimée") return notice("Cette séance n'existe plus : l'enseignant l'a supprimée, ou le lien est incorrect.");
       notice("Tu n'es pas inscrit à cette séance, ou l'enseignant a supprimé ton inscription et ton travail. ");
       $("notice").append(el("a", { href: `/?c=${encodeURIComponent(room)}`, textContent: "Rejoindre la séance" }));
@@ -193,7 +180,9 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "hand") return hand(message.hand);
     if (message.t === "courses") return reader.courses(message.courses);
     if (message.t === "subject") return reader.subject(message.subject);
-    if (message.t === "message") return announce(message);
+    if (message.t === "message") return messages.announce(message);
+    if (message.t === "replied") return messages.replied(message);
+    if (message.t === "refused") return messages.refused(message.id);
     if (message.t === "sync") return sendScreen(true);
     if (message.t === "watch") return void (watched = message.on);
     if (message.t === "control") return void ($("control").hidden = !message.on);
@@ -226,7 +215,7 @@ async function hello(message) {
   $("submit").hidden = !message.graded || message.submitted;
   $("control").hidden = !message.control;
   hand(message.hand);
-  message.messages.forEach(announce);
+  message.messages.forEach(messages.announce);
   reader.courses(message.courses);
   reader.subject(message.subject);
   if (away) link.send({ t: "away", run: message.run, on: away }); // nouvelle connexion ou nouvelle machine

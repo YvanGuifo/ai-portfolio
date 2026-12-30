@@ -278,7 +278,7 @@ try {
   await ready(alice);
   assert.equal(await alice.locator("#messages li").count(), 0);
   await alice.locator("#hand", { hasText: "Baisser la main" }).click();
-  for (const text of ["page 3", "consigne 2"]) await bob.locator("#messages li", { hasText: text }).getByRole("button").click();
+  for (const text of ["page 3", "consigne 2"]) await bob.locator("#messages li", { hasText: text }).getByRole("button", { name: /J'ai lu|Fermer sans répondre/ }).click();
   step("messages : classe, un seul étudiant, lus une fois, envois falsifiés refusés");
 
   // Hors TP noté : les fichiers sont demandés aux étudiants connectés.

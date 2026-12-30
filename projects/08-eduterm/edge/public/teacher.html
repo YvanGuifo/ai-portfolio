@@ -17,7 +17,7 @@
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div>
 <p id="export-state" class="dim" role="status"></p><p id="notes-state" class="error" role="alert"></p>
-<div id="model-note" hidden><h2>Prépare ton modèle.</h2><p>Ajoute les cours et le sujet, puis règle la grille dans « Notes et grille ». Chaque séance créée à partir de ce modèle en reçoit une copie : changer le modèle ensuite ne touche pas les séances déjà créées.</p></div><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
+<div id="model-note" hidden><h2>Prépare ton modèle.</h2><p>Ajoute les cours et le sujet, puis règle la grille dans « Notes et grille ». Chaque séance créée à partir de ce modèle en reçoit une copie : changer le modèle ensuite ne touche pas les séances déjà créées.</p></div><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel, puis les réponses à tes messages. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
 <section id="progress" aria-labelledby="progress-title" hidden><h2 id="progress-title">Exercices réussis</h2><ul id="progress-list"></ul></section>
 <div class="choice" role="group" aria-label="Affichage de la classe" hidden><button id="view-list" type="button" aria-pressed="true">Liste</button><button id="view-screens" type="button" aria-pressed="false">Écrans</button></div>
 <div id="grid" class="list-view"><div class="line head" aria-hidden="true" hidden><span>Étudiant</span><span>Exercices</span><span>Dernière commande</span><span>Activité</span></div></div></main>
@@ -86,7 +86,7 @@ bash script.sh | grep -q Bonjour =&gt; Ton script doit afficher Bonjour</pre>
 </form></dialog>
 <dialog id="remove" aria-labelledby="r-title"><form>
 <h2 id="r-title"></h2>
-<p>Son nom, son matricule, son sujet, sa présence, ses touches, ses commandes, ses fichiers remis, les messages que tu lui as écrits, sa note et ton commentaire seront effacés de cette séance.</p>
+<p>Son nom, son matricule, son sujet, sa présence, ses touches, ses commandes, ses fichiers remis, les messages que tu lui as écrits et ses réponses, sa note et ton commentaire seront effacés de cette séance.</p>
 <p>C'est définitif. Si cette personne est connectée, son terminal s'arrêtera aussitôt. Elle pourra revenir avec le lien de la classe, comme un nouvel étudiant.</p>
 <label class="tick"><input type="checkbox" required>J'ai exporté ce que je veux garder</label>
 <p class="dim">Cloudflare, qui héberge EduTerm, garde encore de quoi restaurer ces données pendant 30 jours.</p>
