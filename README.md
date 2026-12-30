@@ -84,7 +84,7 @@ ai-portfolio/
 [![EduTerm : toute une classe sous Linux, dans le navigateur](projects/08-eduterm/edge/docs/accueil.jpg)](projects/08-eduterm/README.md)
 
 Chaque étudiant a un terminal Linux dans son navigateur, sans rien installer. L'enseignant voit tous les écrans en direct,
-prend la main, lance un TP noté chronométré et le relit touche par touche. [Découvrir le projet](projects/08-eduterm/README.md).
+prend la main, lance un TP noté chronométré et le relit touche par touche. [Découvrir le projet](projects/08-eduterm/README.md) · [Toutes les fonctionnalités](projects/08-eduterm/docs/FONCTIONNALITES.md).
 
 ---
 
