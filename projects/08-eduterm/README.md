@@ -42,7 +42,8 @@ Cinq décors, au choix pour chaque séance :
 <img src="edge/public/img/fonds/dunes.svg" width="19%" alt="Dunes">
 </p>
 
-Détail des fonctions, garanties et limites, essai en local et mise en ligne : **[edge/README.md](edge/README.md)**.
+**[Descriptif complet de toutes les fonctionnalités](docs/FONCTIONNALITES.md)**. Garanties, limites, essai en local et mise en ligne :
+[edge/README.md](edge/README.md).
 Pas encore essayé avec une vraie classe, ni avec Firefox ou Safari.
 
 ## La version serveur
@@ -83,7 +84,8 @@ Guide complet : [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Documentation
 
-Version navigateur : [edge/README.md](edge/README.md). Version serveur :
+Les deux versions : **[FONCTIONNALITES.md](docs/FONCTIONNALITES.md)**, toutes les fonctionnalités. Version navigateur :
+[edge/README.md](edge/README.md). Version serveur :
 
 | Document | Contenu |
 |---|---|
