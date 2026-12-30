@@ -89,16 +89,13 @@ docker compose ps
 step "7/8 — Créer le compte admin"
 echo ""
 echo "Choisissez un mot de passe pour l'administrateur (10 caractères minimum)."
-echo "Si vous préférez un mot de passe par défaut, tapez Entrée (sera : EduTerm2026!)."
 echo ""
-read -rsp "Mot de passe admin [EduTerm2026!] : " ADMIN_PW
-echo ""
-ADMIN_PW="${ADMIN_PW:-EduTerm2026!}"
-
-if [ ${#ADMIN_PW} -lt 10 ]; then
-    error "Mot de passe trop court (minimum 10 caractères). Utilisation du mot de passe par défaut."
-    ADMIN_PW="EduTerm2026!"
-fi
+ADMIN_PW=""
+while [ ${#ADMIN_PW} -lt 10 ]; do
+    read -rsp "Mot de passe admin : " ADMIN_PW || { error "Aucun mot de passe saisi : arrêt."; exit 1; }
+    echo ""
+    [ ${#ADMIN_PW} -ge 10 ] || warn "Trop court : 10 caractères minimum."
+done
 
 docker compose exec -e EDUTERM_INITIAL_PASSWORD="$ADMIN_PW" eduterm eduterm create-admin admin --name "Administrateur" \
     && info "Compte admin créé (identifiant : admin)." \
