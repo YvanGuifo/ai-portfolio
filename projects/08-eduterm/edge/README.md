@@ -41,11 +41,15 @@ Toutes les pages ont un mode clair et un mode sombre. Sans choix, elles suivent 
   Il n'y a qu'une note par étudiant : si deux enseignants notent la même copie, la dernière saisie remplace l'autre.
 - La classe en **Liste** (nom, matricule dessous, exercices réussis, dernière commande, activité) ou en **Écrans** (tous les
   terminaux en direct). « Ouvrir » place le travail d'un étudiant à côté de la liste, avec un bouton pour prendre la main.
-- **À voir maintenant** : les mains levées, dans l'ordre d'appel, puis les étudiants connectés sans activité depuis
+- **À voir maintenant** : les mains levées, dans l'ordre d'appel, les réponses à lire, puis les étudiants connectés sans activité depuis
   5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être
   bloqué. Chaque écran affiche aussi le nombre de commandes et la dernière activité, mais pas de score.
 - **Écrire** à toute la classe ou à un seul étudiant (500 caractères au plus). Un absent voit les messages en se
-  connectant (les 5 derniers). Les messages restent enregistrés avec la séance ; l'étudiant ne peut pas répondre.
+  connectant (les 5 derniers). Les messages restent enregistrés avec la séance.
+- **Réponse à un message individuel** : l'étudiant peut répondre une seule fois, au dernier message que l'enseignant lui a adressé,
+  aussi pendant un TP noté. Il ne peut pas écrire de lui-même ; un nouveau message individuel lui rouvre une réponse. Le relais
+  fait respecter cette règle. La réponse arrive en direct : l'étudiant passe dans « À voir maintenant », et le texte se lit
+  seulement dans son panneau ouvert, au cas où l'écran est projeté. L'échange est dans l'export (`messages.txt`).
 - **Cours** : jusqu'à 10 documents par séance, fichier PDF, Markdown ou web (.html), 20 Mo
   chacun et 60 Mo en tout, ou page web en https. L'étudiant les
   lit à côté de son terminal, dans un panneau dont il règle la taille. Un site qui refuse d'être intégré s'ouvre dans un
@@ -185,6 +189,7 @@ node e2e/temps.mjs               # temps majoré : une fin par étudiant, remise
 node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
 node e2e/document.mjs            # document donné comme sujet : Markdown, page web, PDF (Chromium complet requis)
 node e2e/lecteur.mjs             # lecteur de TP : frise, vitesse, déplacement, exploration
+node e2e/messages.mjs            # réponse unique à un message individuel : direct, coupure, envois forgés, export
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```

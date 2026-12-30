@@ -32,7 +32,10 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
     showState(state);
     if (state === "supprimée" || state === "accès retiré") return location.replace("/seances");
     if (state === "en ligne") for (const card of cards.values()) setControl(card, false, false);
-    if (state === "en ligne" && opened) link.send({ t: "watch", s: opened.id });
+    if (state === "en ligne" && opened) {
+      link.send({ t: "watch", s: opened.id });
+      history(opened); // ce qui est arrivé pendant la coupure
+    }
   },
   onText(message) {
     if (message.t === "access") access(message);
@@ -44,6 +47,8 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
     else if (message.t === "hand") hand(message);
     else if (message.t === "checked") checked(message);
     else if (message.t === "said") said();
+    else if (message.t === "mail") mail(message);
+    else if (message.t === "seen") seen(message.s);
     else if (message.t === "alert") alertFrom(message);
     else if (message.t === "back") back(message);
     else if (message.t === "away") away(cards.get(message.s), message.since);
@@ -176,8 +181,8 @@ function roster(message) {
       card.shown.textContent = "";
       if (opened === card) history(card);
     }
-    const { online, submitted, hand, last, done, fails, exercises } = student;
-    Object.assign(card, { online, submitted, hand, last, done, fails, exercises });
+    const { online, submitted, hand, unread, last, done, fails, exercises } = student;
+    Object.assign(card, { online, submitted, hand, unread, last, done, fails, exercises });
     card.outside.hidden = student.listed;
     card.graded = student.graded;
     card.extra = student.extra;
@@ -230,22 +235,25 @@ function look() {
   for (const card of cards.values()) {
     const why = attention(card, now);
     card.raised.hidden = card.lower.hidden = !card.hand;
-    setText(card.why, card.hand ? `main levée ${ago(now - card.hand)}${card.online ? "" : ", déconnecté"}` : why ?? "");
+    card.answer.hidden = card.seen.hidden = !card.unread;
+    const calls = [card.hand && `main levée ${ago(now - card.hand)}`, card.unread && "a répondu à ton message"].filter(Boolean).join(", ");
+    setText(card.why, calls ? `${calls}${card.online ? "" : ", déconnecté"}` : why ?? "");
     setText(card.progress, `${why && !card.hand ? `${why}. ` : ""}${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}`);
-    card.node.classList.toggle("attention", Boolean(card.hand || why));
+    card.node.classList.toggle("attention", Boolean(card.hand || card.unread || why));
     squares(card);
-    if (!card.hand && !why) continue;
+    if (!card.hand && !card.unread && !why) continue;
     card.row.classList.toggle("raised", Boolean(card.hand));
     rows.push(card);
   }
-  rows.sort((a, b) => (a.hand ?? Infinity) - (b.hand ?? Infinity) || a.last - b.last);
+  rows.sort((a, b) => (a.hand ?? Infinity) - (b.hand ?? Infinity) || b.unread - a.unread || a.last - b.last);
   const nodes = rows.map((card) => card.row);
   // Ne rien déplacer sans raison : un bouton remis en place perd le focus du clavier.
   if (nodes.length !== $("queue").children.length || nodes.some((n, i) => n !== $("queue").children[i])) $("queue").replaceChildren(...nodes);
   const hands = rows.filter((card) => card.hand).length;
-  setText($("hands"), hands ? `${hands} main${hands > 1 ? "s levées" : " levée"}` : "Aucune main levée");
+  const answers = rows.filter((card) => card.unread).length;
+  setText($("hands"), `${hands ? `${hands} main${hands > 1 ? "s levées" : " levée"}` : "Aucune main levée"}${answers ? `, ${answers} réponse${answers > 1 ? "s" : ""} à lire` : ""}`);
   setText($("n-hands"), String(hands));
-  if (!model) document.title = `${hands ? `(${hands}) ` : ""}EduTerm : ma classe`;
+  if (!model) document.title = `${hands + answers ? `(${hands + answers}) ` : ""}EduTerm : ma classe`;
   $("look").hidden = !rows.length;
 }
 
@@ -288,7 +296,7 @@ function write(card) {
   say.reset();
   say.querySelector(".error").textContent = "";
   $("say-title").textContent = card ? `Écrire à ${identity(card)}` : "Écrire à la classe";
-  $("say-note").textContent = card ? "Seul cet étudiant verra le message." : "Le message s'affiche chez tous les étudiants. Un absent le verra en se connectant.";
+  $("say-note").textContent = card ? "Seul cet étudiant verra le message. Il pourra y répondre une seule fois, tant que tu ne lui en envoies pas un autre." : "Le message s'affiche chez tous les étudiants. Un absent le verra en se connectant.";
   $("say").showModal();
 }
 say.addEventListener("submit", (event) => {
@@ -299,7 +307,37 @@ say.addEventListener("submit", (event) => {
 });
 function said() {
   $("say").close();
+  if (recipient && opened === recipient) markRead(recipient); // l'échange était sous ses yeux
   $("export-state").textContent = `Message envoyé à ${recipient ? recipient.name : "la classe"} à ${hour(Date.now())}.`;
+}
+
+/** Échange avec un étudiant : son texte n'apparaît que dans son panneau ouvert, car la page peut être projetée. */
+function mail({ s, mail }) {
+  const card = cards.get(s);
+  if (!card) return;
+  if (mail.reply) card.unread = true;
+  if (opened === card) showMail(card, merge(card.mails, [mail]));
+  look();
+}
+function seen(s) {
+  const card = cards.get(s);
+  if (card) card.unread = false;
+  look();
+}
+/** Un message par numéro ; une version avec réponse n'est jamais remplacée par une plus ancienne sans réponse. */
+function merge(before, after) {
+  const all = new Map(before.map((m) => [m.id, m]));
+  for (const m of after) if (!all.get(m.id)?.reply) all.set(m.id, m);
+  return [...all.values()];
+}
+const markRead = (card) => card.unread && link.send({ t: "read", s: card.id });
+function showMail(card, mails) {
+  card.mails = mails;
+  card.mail.hidden = !mails.length;
+  card.mailList.replaceChildren(...mails.map((m) => el("li", {},
+    el("p", {}, el("strong", { textContent: `Toi, ${hour(m.ts)} : ` }), m.text),
+    m.reply ? el("p", { className: "answer" }, el("strong", { textContent: `${card.name}, ${hour(m.replied)} : ` }), m.reply) : el("p", { className: "dim", textContent: "Pas de réponse." }))));
+  card.mailList.scrollTop = card.mailList.scrollHeight;
 }
 $("say-all").addEventListener("click", () => write(null));
 $("say-close").addEventListener("click", () => $("say").close());
@@ -321,6 +359,10 @@ function createCard({ id, name, matricule, code }) {
     progress: el("div", { className: "activity dim" }),
     squares: el("div", { className: "squares", role: "img" }),
     raised: el("span", { className: "badge hand", textContent: "main levée", hidden: true }),
+    answer: el("span", { className: "badge hand", textContent: "réponse à lire", hidden: true }),
+    seen: el("button", { textContent: "J'ai lu la réponse", hidden: true }),
+    mails: [],
+    mailList: el("ol", { className: "list" }),
     lower: el("button", { textContent: "Baisser la main", hidden: true }),
     write: el("button", { textContent: "Écrire" }),
     grade: el("button", { textContent: "Noter" }),
@@ -342,13 +384,14 @@ function createCard({ id, name, matricule, code }) {
     timeNote: el("span", { className: "dim" }),
   };
   card.duration = el("details", { className: "resume extra" }, el("summary", { textContent: "Durée de l'épreuve" }), el("label", {}, "Temps majoré en TP noté", card.time), card.timeNote);
+  card.mail = el("section", { className: "mail", hidden: true, ariaLabel: `Messages avec ${name}` }, el("h3", { textContent: "Messages" }), card.mailList, card.seen);
   card.node = el(
     "section",
     { className: "card" },
     el(
       "div",
       { className: "line" },
-      el("div", { className: "names" }, el("strong", { textContent: name }), number(matricule), card.outside, card.raised, card.out, card.state, card.badge),
+      el("div", { className: "names" }, el("strong", { textContent: name }), number(matricule), card.outside, card.raised, card.answer, card.out, card.state, card.badge),
       card.squares,
       card.shown,
       card.progress,
@@ -358,6 +401,7 @@ function createCard({ id, name, matricule, code }) {
       "div",
       { className: "detail" },
       el("div", { className: "about" }, el("h2", { textContent: name }), number(matricule)),
+      card.mail,
       el("div", { className: "window" }, card.screen),
       el("div", { className: "actions" }, card.control, card.write, card.verify, card.grade, card.save, card.reset, card.remove),
       card.duration,
@@ -372,7 +416,11 @@ function createCard({ id, name, matricule, code }) {
     ),
   );
   const go = el("button", {}, el("strong", { textContent: name }), number(matricule), card.why);
-  go.addEventListener("click", () => (opened === card ? reveal(card) : toggle(card)));
+  go.addEventListener("click", () => {
+    if (opened !== card) return toggle(card);
+    markRead(card);
+    reveal(card);
+  });
   card.row = el("li", {}, go);
   card.node.dataset.student = name;
   $("grid").append(card.node);
@@ -380,6 +428,7 @@ function createCard({ id, name, matricule, code }) {
   card.term.onData((data) => card.controlled && link.send({ t: "key", s: id, data }));
   card.open.addEventListener("click", () => toggle(card));
   card.control.addEventListener("click", () => setControl(card, !card.controlled));
+  card.seen.addEventListener("click", () => markRead(card));
   card.lower.addEventListener("click", () => link.send({ t: "lower", s: id }));
   card.write.addEventListener("click", () => write(card));
   card.verify.addEventListener("click", () => verify(card));
@@ -483,6 +532,7 @@ function toggle(card) {
     card.control.hidden = card.reset.hidden = card.save.hidden = false;
     card.remove.hidden = !mine;
     history(card);
+    markRead(card);
   }
   layout();
   if (opened) reveal(card);
@@ -494,6 +544,7 @@ async function history(card) {
   const response = await fetch(`/api/rooms/${room}/log/${card.id}`);
   if (!response.ok) return;
   const log = await response.json();
+  showMail(card, merge(log.messages, card.mails));
   if (log.run !== card.run) return;
   showSubject(card.subject, log.subject);
   card.commands.replaceChildren();

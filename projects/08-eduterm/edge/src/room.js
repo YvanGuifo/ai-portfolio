@@ -25,8 +25,8 @@ const CLOSING_MS = 120_000; // délai laissé aux navigateurs pour remettre le T
 const VISITS_AND_WORKS = `
   CREATE TABLE visits (id INTEGER PRIMARY KEY, student INTEGER, came INTEGER, gone INTEGER);
   CREATE TABLE works (student INTEGER, run INTEGER, kind TEXT, data BLOB, PRIMARY KEY (student, run, kind));`;
-// student NULL : message à toute la classe.
-const MESSAGES = "CREATE TABLE messages (id INTEGER PRIMARY KEY, ts INTEGER, student INTEGER, text TEXT);";
+// student NULL : message à toute la classe. `reply` : réponse unique de l'étudiant, `seen` : lue par un enseignant.
+const MESSAGES = "CREATE TABLE messages (id INTEGER PRIMARY KEY, ts INTEGER, student INTEGER, text TEXT, reply TEXT, replied INTEGER, seen INTEGER);";
 // AUTOINCREMENT : le numéro d'un document retiré ne resservira pas.
 const COURSES = `
   CREATE TABLE courses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT, embed INTEGER, exam INTEGER, size INTEGER,
@@ -64,6 +64,8 @@ export class Room extends DurableObject {
         this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
       if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'hand'"))
         this.sql.exec(`ALTER TABLE students ADD COLUMN hand INTEGER; ${MESSAGES}`);
+      if (!this.#one("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'reply'"))
+        for (const column of ["reply TEXT", "replied INTEGER", "seen INTEGER"]) this.sql.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
       if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'extra'"))
         this.sql.exec("ALTER TABLE students ADD COLUMN extra INTEGER DEFAULT 0");
       if (!columns.includes("grid"))
@@ -430,6 +432,7 @@ export class Room extends DurableObject {
       files: run.files ? JSON.parse(run.files) : null,
       final: run.final ? JSON.parse(run.final) : null,
       quiz: run.quiz ? JSON.parse(run.quiz) : null,
+      messages: this.#all("SELECT id, ts, text, reply, replied FROM messages WHERE student = ? ORDER BY id", student),
       events: this.#events(...where),
       commands: this.#all("SELECT ts, record FROM commands WHERE student = ? AND run = ? ORDER BY id", ...where).map(
         (c) => ({ ts: c.ts, ...JSON.parse(c.record) }),
@@ -866,7 +869,7 @@ export class Room extends DurableObject {
       commands: this.#next("commands", "id", id, run.run),
       control: this.#controlled(id),
       hand,
-      messages: this.#all("SELECT id, ts, text FROM messages WHERE student IS NULL OR student = ? ORDER BY id DESC LIMIT 5", id).reverse(),
+      messages: this.#all("SELECT id, ts, text, student IS NOT NULL AS own, reply, replied FROM messages WHERE student IS NULL OR student = ? ORDER BY id DESC LIMIT 5", id).reverse(),
       courses: this.#courses(),
       subject: this.#handOut(id),
     });
@@ -908,6 +911,7 @@ export class Room extends DurableObject {
     const room = this.#room();
     const list = this.#list();
     const { absent, isListed } = compareClass(list ?? [], this.#all("SELECT matricule FROM students"));
+    const unread = new Set(this.#all("SELECT student FROM messages WHERE reply IS NOT NULL AND seen IS NULL").map((m) => m.student));
     const students = this.#all("SELECT id, name, matricule, hand, code, extra FROM students ORDER BY name COLLATE NOCASE").map((s) => {
       const came = this.#came(s.id);
       const run = this.#run(s.id);
@@ -916,6 +920,7 @@ export class Room extends DurableObject {
         ...this.#progress(s.id, run, came),
         listed: !list || isListed(s),
         online: Boolean(came),
+        unread: unread.has(s.id),
         exercises: this.#results(s.id),
         away: this.#present(s.id)?.away?.since ?? null,
         run: run.run,
@@ -1057,9 +1062,27 @@ export class Room extends DurableObject {
     this.#toTeachers({ t: "hand", s: id, hand: next });
   }
 
+  /** Une seule réponse, et seulement au dernier message individuel : l'étudiant ne peut pas écrire de lui-même. */
+  #reply(ws, id, data) {
+    const text = cleanMessage(data.text);
+    const last = this.#one("SELECT id, ts, text, reply, replied FROM messages WHERE student = ? ORDER BY id DESC LIMIT 1", id);
+    if (!text || !last || last.id !== data.id) return this.#send(ws, { t: "refused", id: data.id });
+    if (last.reply !== null) return this.#send(ws, { t: "replied", id: last.id, reply: last.reply, replied: last.replied });
+    const mail = { ...last, reply: text, replied: Date.now() };
+    this.sql.exec("UPDATE messages SET reply = ?, replied = ? WHERE id = ?", mail.reply, mail.replied, mail.id);
+    this.#toStudent(id, { t: "replied", id: mail.id, reply: mail.reply, replied: mail.replied });
+    this.#toTeachers({ t: "mail", s: id, mail });
+  }
+
+  #seen(student) {
+    this.sql.exec("UPDATE messages SET seen = ? WHERE student = ? AND reply IS NOT NULL AND seen IS NULL", Date.now(), student);
+    this.#toTeachers({ t: "seen", s: student });
+  }
+
   #fromStudent(ws, id, data) {
     if (data.t === "hand") return this.#hand(id, data.on === true); // possible aussi après la remise
     if (data.t === "away") return this.#away(ws, id, data.run, data.on); // le retour compte même après la remise
+    if (data.t === "reply") return this.#reply(ws, id, data); // la règle dépend du message, pas de la machine
     if (data.t === "answers") return this.#answers(ws, id, data);
     const run = this.#open(id, data.run);
     if (!run) return;
@@ -1198,10 +1221,14 @@ export class Room extends DurableObject {
         if (!text || (data.s !== null && !student)) return; // jamais à toute la classe par erreur
         const ts = Date.now();
         const { id } = this.#one("INSERT INTO messages (ts, student, text) VALUES (?, ?, ?) RETURNING id", ts, student, text);
-        for (const s of this.ctx.getWebSockets(student ? `s${student}` : "student")) this.#send(s, { t: "message", id, ts, text });
+        for (const s of this.ctx.getWebSockets(student ? `s${student}` : "student")) this.#send(s, { t: "message", id, ts, text, own: Boolean(student) });
+        if (student) this.#toTeachers({ t: "mail", s: student, mail: { id, ts, text, reply: null, replied: null } });
         this.#send(ws, { t: "said" });
         break;
       }
+      case "read":
+        if (student) this.#seen(student);
+        break;
       case "collect": // pendant un TP noté, rien ne part avant la remise
         for (const { id } of this.#all("SELECT id FROM students"))
           if (!this.#run(id).graded) this.#toStudent(id, { t: "collect", run: this.#run(id).run });

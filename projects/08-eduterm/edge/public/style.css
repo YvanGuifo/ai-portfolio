@@ -135,7 +135,13 @@ progress::-moz-progress-bar { background: var(--blue); }
 
 #messages { display: grid; gap: .5rem; padding: 0; list-style: none; }
 #messages:empty { display: none; }
-#messages li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; background: var(--alert); }
+#messages li { display: grid; gap: .6rem; background: var(--alert); }
+#messages .said { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+#messages .reply { border-top: 1px solid var(--ink); padding-top: .6rem; }
+#messages .reply:empty { display: none; }
+#messages form { display: grid; gap: .4rem; }
+#messages form textarea { margin: 0; }
+#messages form button { justify-self: start; }
 #messages p { font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
 #messages button { flex: none; }
 
@@ -200,7 +206,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 .line .actions { justify-content: flex-end; }
 .card button { min-height: 44px; padding: .35rem .8rem; }
 .list-view .card:not(.open) .detail { display: none; }
-.card:not(.open) :is(.about, h2, .details, .resume) { display: none; }
+.card:not(.open) :is(.about, .mail, h2, .details, .resume) { display: none; }
 .detail { display: grid; gap: .75rem; align-content: start; }
 .card .term { padding: 6px; overflow: hidden; }
 #grid.screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr)); gap: 1.5rem; align-items: start; }
@@ -212,6 +218,11 @@ progress::-moz-progress-bar { background: var(--blue); }
 .details h3 { margin: 0 0 .4rem; font-size: 1rem; }
 .list { max-height: 15rem; overflow: auto; margin: 0; padding-left: 1.3rem; font-size: .95rem; }
 .list li { margin-bottom: .25rem; }
+.mail { padding: .75rem 1rem; background: var(--track); }
+.mail h3 { margin: 0 0 .4rem; font-size: 1rem; }
+.mail p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mail .answer { border-left: 4px solid var(--blue); padding-left: .6rem; }
+.mail button { margin-top: .4rem; }
 .list code { overflow-wrap: anywhere; }
 @media (min-width: 60.01rem) {
   /* Étudiant ouvert : la liste se resserre à gauche, son travail occupe la droite. */
