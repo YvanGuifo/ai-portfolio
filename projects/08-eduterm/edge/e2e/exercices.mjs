@@ -127,8 +127,9 @@ try {
   assert.deepEqual(result.tests, ["Test 1 réussi", "Test 2 à revoir : Compte les lignes avec wc -l"]);
   await alice.screenshot({ path: "e2e/out/exercices-etudiant.png" });
   await prof.locator("#progress-list li", { hasText: "0 sur 2, 1 en cours d'essai" }).waitFor();
+  // Vérifier pendant un enregistrement : la commande tapée passe avant les tests.
+  await alice.click("#keep-now");
   await type(alice, `seq 3 > ${fruit}.txt`);
-  await alice.waitForTimeout(500);
   assert.equal((await verify(alice, 0)).state, "Exercice réussi.");
   await prof.locator("#progress-list li", { hasText: "Exercice 1 : Lignes" }).filter({ hasText: "1 sur 2" }).waitFor();
   await prof.locator("[data-student=Alice]").getByRole("img", { name: "exercices réussis : 1 sur 2" }).waitFor();
@@ -146,10 +147,13 @@ try {
   await type(alice, "sleep 500 & echo PID=$!");
   await shows(alice, "PID=");
   await alice.waitForTimeout(9000);
-  const pid = (await screen(alice)).match(/PID=(\d+)/)[1];
+  const shown = async () => Number((await screen(alice)).match(/PID=(\d+)/)?.[1]);
+  const pid = await shown();
   await alice.reload();
   await booted(alice);
-  await shows(alice, `PID=${pid}`);
+  await shows(alice, "PID=");
+  // Hors de toute vérification, le système prend parfois un numéro de plus ; une vérification en décalerait une vingtaine.
+  assert.ok(Math.abs((await shown()) - pid) <= 1, `numéro ${await shown()} au lieu de ${pid}`);
   await box(alice, 0).getByText("Exercice déjà réussi.").waitFor();
   step("rechargement : même machine, réussite gardée");
 
