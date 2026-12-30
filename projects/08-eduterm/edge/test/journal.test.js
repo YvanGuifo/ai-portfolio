@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EXTRA_TIME, cleanCode, duration, homeDue, personalEnd, showCode, validExtra,
-  Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState, isClosed, prolonged, minutesIn,
+  Tracker, attention, cleanMessage, failures, compareCommands, compareFiles, isNewCommand, isPaste, parseFingerprint, formatLeft, reached, validEvents, validFiles, validMinutes, validRecords, validStart, validKeep, eraseTime, Resync, pauseBefore, sessionState, isClosed, prolonged, minutesIn, validScene,
 } from "../public/js/journal.js";
 
 const b64 = (s) => Buffer.from(s).toString("base64");
@@ -237,4 +237,9 @@ test("le dossier est enregistré après une pause, ou toutes les 2 minutes sans 
   assert.equal(due(true, 5000, 46_000), true);
   assert.equal(due(true, 100, 60_000), false);
   assert.equal(due(true, 100, 121_000), true);
+});
+
+test("un décor vient de la liste, jamais d'un nom hérité ni d'un chemin", () => {
+  for (const name of ["massif", "foret", "archipel", "ville", "dunes"]) assert.equal(validScene(name), true, name);
+  for (const name of ["", "toString", "__proto__", "../massif", null, 1, ["massif"]]) assert.equal(validScene(name), false, String(name));
 });

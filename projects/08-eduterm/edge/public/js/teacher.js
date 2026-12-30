@@ -8,7 +8,7 @@ import { setupNotes } from "./notes.js";
 import { setupPlayer } from "./player.js";
 import { setupSubjects } from "./subjects.js";
 import { classProgress } from "./subject.js";
-import { $, connect, countdown, el, post, quizView, showState, subjectView, terminal } from "./ui.js";
+import { $, connect, countdown, el, post, quizView, setScene, showState, subjectView, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const cards = new Map();
@@ -181,6 +181,7 @@ function roster(message) {
   shift = message.now - Date.now();
   graded = message.graded;
   $("title").textContent = message.title;
+  setScene(message.scene);
   exam(message);
   hours(message);
   $("empty").hidden = message.students.length > 0 || model;

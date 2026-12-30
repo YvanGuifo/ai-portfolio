@@ -254,6 +254,10 @@ export const validKeep = (days) => days === null || [30, 90, 180, 365].includes(
 /** Date d'effacement : comptée depuis la fin prévue, et jamais moins de 24 h après le réglage. */
 export const eraseTime = (until, days, now) => (days ? Math.max(until + days * DAY, now + DAY) : null);
 
+/** Décors d'une séance, un fichier par nom dans img/fonds. Le premier sert par défaut. */
+export const SCENES = { massif: "Massif", foret: "Forêt", archipel: "Archipel", ville: "Ville", dunes: "Dunes" };
+export const validScene = (name) => typeof name === "string" && Object.hasOwn(SCENES, name);
+
 /** Hors de ses horaires, l'accès des étudiants est suspendu. Un TP noté commencé va jusqu'au bout ; un modèle ou une ancienne classe n'a pas d'horaire. */
 export const isClosed = ({ starts, until, graded, model }, now) => !model && !graded && Boolean(until) && (now < starts || now >= until);
 

@@ -1,8 +1,10 @@
 import { prove } from "./account.js";
-import { eraseTime, sessionState, validMinutes } from "./journal.js";
+import { SCENES, eraseTime, sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
 
 const form = $("edit").querySelector("form");
+$("scenes").append(...Object.entries(SCENES).map(([value, name]) =>
+  el("label", {}, el("input", { type: "radio", name: "scene", value }), el("img", { src: `/img/fonds/${value}.svg`, alt: "", loading: "lazy" }), name)));
 const error = form.querySelector(".error");
 let login = "";
 let rooms = [];
@@ -178,6 +180,7 @@ function edit(room, source = null, next = false, again = false) {
   $("as-model").hidden = !source || source.model || next;
   form.model.checked = Boolean(room?.model);
   form.title.value = known?.title ?? "";
+  form.scene.value = known?.scene ?? "massif";
   form.starts.value = local(again ? nextWeek(room) : room?.starts ?? Date.now());
   form.minutes.value = known?.until ? Math.round((known.until - known.starts) / 60_000) : 120;
   form.keep.value = room?.keep ?? ""; // jamais repris sans le dire : il efface des données
@@ -292,7 +295,7 @@ form.addEventListener("input", end);
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   error.textContent = "";
-  const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null };
+  const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null, scene: form.scene.value };
   try {
     if (edited) await post(`/api/rooms/${edited.id}/plan`, data);
     else await post("/api/rooms", { ...data, from: origin?.id ?? null, model: form.model.checked, follow: follows });

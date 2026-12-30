@@ -3,7 +3,7 @@ import { AWAY_MS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupMessages } from "./messages.js";
 import { setupReader } from "./reader.js";
-import { $, connect, countdown, el, showState, terminal } from "./ui.js";
+import { $, connect, countdown, el, setScene, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
@@ -179,6 +179,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
   },
   onText(message) {
     if (message.t === "hello") return hello(message);
+    if (message.t === "scene") return void setScene(message.scene);
     if (message.t === "closed") return closed(message);
     if (message.t === "hand") return hand(message.hand);
     if (message.t === "courses") return reader.courses(message.courses);
@@ -212,11 +213,12 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
 const moment = (ts) => new Date(ts).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 /** Séance pas encore ouverte, ou finie. La page reste connectée : le relais la rouvrira sans rechargement. */
-async function closed({ title, name, code, starts, until, now }) {
+async function closed({ title, scene, name, code, starts, until, now }) {
   if (!session?.ready) session = null; // arrête un démarrage en cours : il reprendra à l'ouverture
   const s = session;
   const first = !suspended;
   suspended = true;
+  setScene(scene);
   $("title").textContent = title;
   $("name").textContent = name;
   $("code").textContent = showCode(code);
@@ -242,6 +244,7 @@ async function closed({ title, name, code, starts, until, now }) {
 async function hello(message) {
   const reopened = suspended;
   suspended = false;
+  setScene(message.scene);
   document.querySelector(".desk").hidden = $("keep-now").hidden = false;
   document.querySelector(".desk").classList.remove("closed");
   $("title").textContent = message.title;

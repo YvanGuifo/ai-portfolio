@@ -82,6 +82,7 @@ export class Room extends DurableObject {
         this.sql.exec("ALTER TABLE room ADD COLUMN previous TEXT; ALTER TABLE students ADD COLUMN code TEXT");
         for (const { id } of this.#all("SELECT id FROM students")) this.sql.exec("UPDATE students SET code = ? WHERE id = ?", randomText(10), id);
       }
+      if (!columns.includes("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT");
       if (!columns.includes("dates")) {
         this.sql.exec("ALTER TABLE room ADD COLUMN dates TEXT");
         this.#schedule(); // l'heure de fin compte maintenant
@@ -127,12 +128,12 @@ export class Room extends DurableObject {
 
   // ------------------------------------------------------------- appels du relais
   /** Un modèle (`model`) est une séance sans étudiants, gardée pour en créer d'autres. */
-  async create(token, title, image, starts, until, keep, model = false) {
+  async create(token, title, image, starts, until, keep, model = false, scene = null) {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
           began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT,
-          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT, ask INTEGER, dates TEXT);
+          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT, ask INTEGER, dates TEXT, scene TEXT);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT, extra INTEGER DEFAULT 0);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT, quiz TEXT,
@@ -154,7 +155,7 @@ export class Room extends DurableObject {
       `);
     });
     this.sql.exec(
-      "INSERT INTO room (token, title, image, graded, created, starts, until, model) VALUES (?, ?, ?, 0, ?, ?, ?, ?)",
+      "INSERT INTO room (token, title, image, graded, created, starts, until, model, scene) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)",
       await hashToken(token),
       title,
       image,
@@ -162,6 +163,7 @@ export class Room extends DurableObject {
       starts,
       until,
       Number(model),
+      scene,
     );
     this.#keep(until, keep);
   }
@@ -297,7 +299,7 @@ export class Room extends DurableObject {
   async summary(token) {
     if (!this.#exists()) return { gone: true };
     if (!(await this.#isTeacher(token))) return null;
-    const { title, starts, until, graded, keep, erase, model, dates } = this.#room();
+    const { title, starts, until, graded, keep, erase, model, dates, scene } = this.#room();
     const mine = await this.#isOwner(token);
     const digest = await hashToken(token);
     // Rattrapage : Cloudflare abandonne une alarme après 6 échecs, par exemple si le quota du jour est épuisé.
@@ -310,6 +312,7 @@ export class Room extends DurableObject {
       erase,
       dates: JSON.parse(dates ?? "[]").length,
       model: Boolean(model),
+      scene,
       mine,
       owner: mine ? null : this.#one("SELECT owner FROM teachers WHERE token = ?", digest)?.owner,
       teachers: mine ? this.#all("SELECT login FROM teachers ORDER BY login").map((t) => t.login) : [],
@@ -322,9 +325,10 @@ export class Room extends DurableObject {
     };
   }
 
-  async plan(token, title, starts, until, keep) {
+  async plan(token, title, starts, until, keep, scene) {
     if (!(await this.#isOwner(token))) return false;
-    this.sql.exec("UPDATE room SET title = ?", title);
+    this.sql.exec("UPDATE room SET title = ?, scene = ?", title, scene);
+    for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, { t: "scene", scene });
     this.#move(starts, until, keep);
     return true;
   }
@@ -910,8 +914,8 @@ export class Room extends DurableObject {
       this.#leave(who);
       ws.serializeAttachment({ ...who, visit: undefined, closed: true });
     }
-    const { title, starts, until } = this.#room();
-    this.#send(ws, { t: "closed", title, starts, until, now: Date.now(), ...this.#one("SELECT name, code FROM students WHERE id = ?", id) });
+    const { title, starts, until, scene } = this.#room();
+    this.#send(ws, { t: "closed", title, scene, starts, until, now: Date.now(), ...this.#one("SELECT name, code FROM students WHERE id = ?", id) });
   }
 
   #hello(ws, id) {
@@ -923,11 +927,12 @@ export class Room extends DurableObject {
       ws.serializeAttachment(who);
     }
     const run = this.#run(id);
-    const { title, ask } = this.#room();
+    const { title, ask, scene } = this.#room();
     const { name, hand, code } = this.#one("SELECT name, hand, code FROM students WHERE id = ?", id);
     this.#send(ws, {
       t: "hello",
       title,
+      scene,
       name,
       code,
       run: run.run,
@@ -1014,7 +1019,7 @@ export class Room extends DurableObject {
         ),
       };
     });
-    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, starts: room.starts, until: room.until, closed: isClosed(room, Date.now()), now: Date.now(), absent: list && absent.length, students };
+    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, starts: room.starts, until: room.until, scene: room.scene, closed: isClosed(room, Date.now()), now: Date.now(), absent: list && absent.length, students };
   }
 
   #send(ws, message) {
