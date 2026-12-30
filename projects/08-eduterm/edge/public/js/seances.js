@@ -1,14 +1,17 @@
 import { prove } from "./account.js";
-import { eraseTime, sessionState, validMinutes } from "./journal.js";
+import { SCENES, eraseTime, sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
 
 const form = $("edit").querySelector("form");
+$("scenes").append(...Object.entries(SCENES).map(([value, name]) =>
+  el("label", {}, el("input", { type: "radio", name: "scene", value }), el("img", { src: `/img/fonds/${value}.svg`, alt: "", loading: "lazy" }), name)));
 const error = form.querySelector(".error");
 let login = "";
 let rooms = [];
 let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 let edited = null; // séance modifiée, ou null pour une nouvelle
 let follows = false; // la nouvelle séance continue le travail de `origin`
+let reopens = false; // la séance modifiée rouvre à une autre date
 let origin = null; // séance ou modèle dont la nouvelle séance reprend les cours et la grille
 
 const format = (ts, options) => new Date(ts).toLocaleString("fr-FR", options);
@@ -42,7 +45,8 @@ function arrive() {
   const room = rooms.find((r) => r.id === id);
   if (!room) return;
   history.replaceState(null, "", location.pathname);
-  if (action === "suite") edit(null, room, true);
+  if (action === "date" && room.mine) edit(room, null, false, true);
+  else if (action === "suite") edit(null, room, true);
   else if (action === "reutiliser") edit(null, room);
   else if (action === "partager" && room.mine) openShare(room);
   else if (action === "effacement" && room.mine) {
@@ -121,13 +125,14 @@ function row(room, state) {
   const end = !room.mine ? leaving(room)
     : state === "planned" && !room.students ? button("Annuler la séance", () => cancel(room))
     : button("Supprimer", () => askRemoval(room));
-  if (state === "past") actions.append(...again, others(...change, end));
+  if (state === "past") actions.append(...(room.mine ? [button("Rouvrir à une autre date", () => edit(room, null, false, true))] : []), others(...again, ...change, end));
   else if (state === "current") actions.append(...change, others(...again, end));
   else actions.append(others(...change, ...again, end));
 
   const facts = [
     state !== "planned" || room.students ? plural(room.students, "étudiant") : "Personne n'a encore rejoint",
     state === "current" && `${room.online} en ligne`,
+    room.dates > 0 && `déjà tenue à ${plural(room.dates, "autre")} date${room.dates > 1 ? "s" : ""}`,
     room.submitted > 0 && `${plural(room.submitted, "travail").replace("travails", "travaux")} remis`,
   ].filter(Boolean);
   return el(
@@ -155,19 +160,28 @@ function row(room, state) {
   );
 }
 
-/** Modifie `room`, ou crée une séance, vide ou à partir de `source`. */
-function edit(room, source = null, next = false) {
+/** Même jour de la semaine et même heure, à la prochaine semaine qui vient. */
+function nextWeek({ starts }) {
+  const date = new Date(starts);
+  while (date <= Date.now() + shift) date.setDate(date.getDate() + 7); // et non 7 fois 24 h : l'heure d'été décalerait la séance
+  return date.getTime();
+}
+
+/** Modifie `room`, ou crée une séance, vide ou à partir de `source`. `again` rouvre `room` à une autre date. */
+function edit(room, source = null, next = false, again = false) {
+  reopens = again;
   edited = room;
   origin = source;
   follows = next;
   const known = room ?? source;
   form.reset();
   error.textContent = "";
-  $("edit-title").textContent = room ? `Modifier ${room.model ? "le modèle" : "la séance"}` : source ? next ? `Séance après « ${source.title} »` : `Réutiliser « ${source.title} »` : "Nouvelle séance";
+  $("edit-title").textContent = again ? `Rouvrir « ${room.title} »` : room ? `Modifier ${room.model ? "le modèle" : "la séance"}` : source ? next ? `Séance après « ${source.title} »` : `Réutiliser « ${source.title} »` : "Nouvelle séance";
   $("as-model").hidden = !source || source.model || next;
   form.model.checked = Boolean(room?.model);
   form.title.value = known?.title ?? "";
-  form.starts.value = local(room?.starts ?? Date.now());
+  form.scene.value = known?.scene ?? "massif";
+  form.starts.value = local(again ? nextWeek(room) : room?.starts ?? Date.now());
   form.minutes.value = known?.until ? Math.round((known.until - known.starts) / 60_000) : 120;
   form.keep.value = room?.keep ?? ""; // jamais repris sans le dire : il efface des données
   end();
@@ -177,13 +191,17 @@ function edit(room, source = null, next = false) {
 function end() {
   const model = form.model.checked;
   $("edit-start").hidden = $("edit-keep").hidden = $("edit-end").hidden = $("edit-erase").hidden = model;
-  $("edit-from").textContent = !origin ? "" : follows
+  const stops = edited && !edited.model && sessionState(edited, Date.now() + shift) === "current" && Date.parse(form.starts.value) > Date.now() + shift;
+  $("edit-from").textContent = reopens
+    ? "Même lien et mêmes étudiants : à l'ouverture, chacun reprend sa machine là où il l'a laissée. Un TP noté déjà rendu reste figé : pour continuer après lui, choisis plutôt « Séance suivante »."
+    : stops ? "La séance est en cours : elle s'arrêtera dès l'enregistrement, et rouvrira à cette date avec les travaux des étudiants."
+    : !origin ? "" : follows
     ? "Pour le même groupe : chaque étudiant retrouve ses fichiers avec son code de reprise. Les cours, le sujet et la grille sont copiés, et chacun garde ses exercices. Un TP noté part toujours d'une machine neuve."
     : "Pour un autre groupe : les cours, le sujet et la grille de notation seront copiés, pas les étudiants ni leurs travaux.";
   const starts = Date.parse(form.starts.value);
   const minutes = form.minutes.valueAsNumber;
   $("edit-end").textContent = starts && validMinutes(minutes)
-    ? `Fin prévue : ${format(starts + minutes * 60_000, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`
+    ? `À la fin, les terminaux s'arrêtent et les travaux sont conservés. Fin : ${format(starts + minutes * 60_000, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`
     : "Indique un début et une durée entre 1 et 480 minutes.";
   const erase = starts && validMinutes(minutes) && eraseTime(starts + minutes * 60_000, Number(form.keep.value), Date.now() + shift);
   $("edit-erase").textContent = erase
@@ -277,7 +295,7 @@ form.addEventListener("input", end);
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   error.textContent = "";
-  const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null };
+  const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null, scene: form.scene.value };
   try {
     if (edited) await post(`/api/rooms/${edited.id}/plan`, data);
     else await post("/api/rooms", { ...data, from: origin?.id ?? null, model: form.model.checked, follow: follows });

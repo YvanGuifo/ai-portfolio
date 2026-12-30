@@ -3,7 +3,7 @@
 // Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
-import { AWAY_MS, MAX_HOME, cleanMessage, duration, eraseTime, failures, isPaste, personalEnd, validEvents, validExtra, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { AWAY_MS, MAX_HOME, cleanMessage, duration, eraseTime, failures, isClosed, isPaste, minutesIn, personalEnd, prolonged, validEvents, validExtra, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 import { HTML, MAX_COURSES } from "../public/js/course.js";
 import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels } from "../public/js/grades.js";
@@ -82,6 +82,11 @@ export class Room extends DurableObject {
         this.sql.exec("ALTER TABLE room ADD COLUMN previous TEXT; ALTER TABLE students ADD COLUMN code TEXT");
         for (const { id } of this.#all("SELECT id FROM students")) this.sql.exec("UPDATE students SET code = ? WHERE id = ?", randomText(10), id);
       }
+      if (!columns.includes("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT");
+      if (!columns.includes("dates")) {
+        this.sql.exec("ALTER TABLE room ADD COLUMN dates TEXT");
+        this.#schedule(); // l'heure de fin compte maintenant
+      }
     }
   }
 
@@ -123,12 +128,12 @@ export class Room extends DurableObject {
 
   // ------------------------------------------------------------- appels du relais
   /** Un modèle (`model`) est une séance sans étudiants, gardée pour en créer d'autres. */
-  async create(token, title, image, starts, until, keep, model = false) {
+  async create(token, title, image, starts, until, keep, model = false, scene = null) {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
           began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT,
-          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT, ask INTEGER);
+          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT, ask INTEGER, dates TEXT, scene TEXT);
         CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT, extra INTEGER DEFAULT 0);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT, quiz TEXT,
@@ -150,7 +155,7 @@ export class Room extends DurableObject {
       `);
     });
     this.sql.exec(
-      "INSERT INTO room (token, title, image, graded, created, starts, until, model) VALUES (?, ?, ?, 0, ?, ?, ?, ?)",
+      "INSERT INTO room (token, title, image, graded, created, starts, until, model, scene) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)",
       await hashToken(token),
       title,
       image,
@@ -158,6 +163,7 @@ export class Room extends DurableObject {
       starts,
       until,
       Number(model),
+      scene,
     );
     this.#keep(until, keep);
   }
@@ -293,7 +299,7 @@ export class Room extends DurableObject {
   async summary(token) {
     if (!this.#exists()) return { gone: true };
     if (!(await this.#isTeacher(token))) return null;
-    const { title, starts, until, graded, keep, erase, model } = this.#room();
+    const { title, starts, until, graded, keep, erase, model, dates, scene } = this.#room();
     const mine = await this.#isOwner(token);
     const digest = await hashToken(token);
     // Rattrapage : Cloudflare abandonne une alarme après 6 échecs, par exemple si le quota du jour est épuisé.
@@ -304,7 +310,9 @@ export class Room extends DurableObject {
       until,
       keep,
       erase,
+      dates: JSON.parse(dates ?? "[]").length,
       model: Boolean(model),
+      scene,
       mine,
       owner: mine ? null : this.#one("SELECT owner FROM teachers WHERE token = ?", digest)?.owner,
       teachers: mine ? this.#all("SELECT login FROM teachers ORDER BY login").map((t) => t.login) : [],
@@ -317,12 +325,54 @@ export class Room extends DurableObject {
     };
   }
 
-  async plan(token, title, starts, until, keep) {
+  async plan(token, title, starts, until, keep, scene) {
     if (!(await this.#isOwner(token))) return false;
-    this.sql.exec("UPDATE room SET title = ?, starts = ?, until = ?", title, starts, until);
-    this.#keep(until, keep);
-    this.#toTeachers(this.#roster());
+    this.sql.exec("UPDATE room SET title = ?, scene = ?", title, scene);
+    for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, { t: "scene", scene });
+    this.#move(starts, until, keep);
     return true;
+  }
+
+  /** Change l'horaire. Une date déjà passée avec des étudiants reste dans la liste, pour la présence. */
+  #move(starts, until, keep) {
+    const now = Date.now();
+    const before = this.#room();
+    const stop = Math.min(before.until ?? now, now);
+    if (before.starts < stop && starts >= stop && this.#one("SELECT 1 FROM students"))
+      this.sql.exec("UPDATE room SET dates = ?", JSON.stringify([...JSON.parse(before.dates ?? "[]"), [before.starts, stop]]));
+    this.sql.exec("UPDATE room SET starts = ?, until = ?", starts, until);
+    this.#keep(until, keep);
+    this.#hours();
+  }
+
+  #closed() {
+    return isClosed(this.#room(), Date.now());
+  }
+
+  /** Suspend ou rouvre l'accès de chaque étudiant connecté, et donne l'heure de fin aux autres. */
+  #hours() {
+    const closed = this.#closed();
+    if (closed) for (const { id } of this.#all("SELECT id FROM students WHERE hand IS NOT NULL")) this.#hand(id, false);
+    for (const ws of this.ctx.getWebSockets("student")) {
+      const who = ws.deserializeAttachment();
+      if (who?.role !== "student") continue;
+      if (closed || who.closed) this.#hello(ws, who.id);
+      else this.#send(ws, { t: "end", ends: this.#limit(who.id), now: Date.now() });
+    }
+    this.#toTeachers(this.#roster());
+  }
+
+  /** Repousse la fin de la séance : une épreuve, ses remises et ses réponses ne sont jamais coupées. */
+  #cover(end) {
+    const { until, ask } = this.#room();
+    const extra = this.#one("SELECT coalesce(max(extra), 0) AS n FROM students").n;
+    const last = end + CLOSING_MS + (ask ? answerTime(extra) + LAST_ANSWERS_MS : 0);
+    if (until && last > until) this.sql.exec("UPDATE room SET until = ?", last);
+  }
+
+  #coverExam() {
+    const { graded, began, ends } = this.#room();
+    if (graded && ends) this.#cover(personalEnd(began, ends, this.#one("SELECT coalesce(max(extra), 0) AS n FROM students").n));
   }
 
   /** Annuler ne fait jamais disparaître le travail d'un étudiant arrivé entre-temps : pour cela, il faut supprimer. */
@@ -390,6 +440,8 @@ export class Room extends DurableObject {
     const digest = await hashToken(token);
     if (!this.#exists()) return { error: "classe introuvable", status: 404 };
     if (this.#room().model) return { error: "ce lien est celui d'un modèle, pas d'une séance", status: 409 };
+    if (this.#closed() && Date.now() >= this.#room().until)
+      return { error: "cette séance est terminée : seul l'enseignant peut la prolonger ou lui donner une nouvelle date", status: 409 };
     if (this.#one("SELECT count(*) AS n FROM students").n >= MAX_STUDENTS)
       return { error: "classe complète", status: 409 };
     if (this.#one("SELECT 1 FROM students WHERE lower(name) = lower(?)", name))
@@ -443,8 +495,9 @@ export class Room extends DurableObject {
 
   async presence(token) {
     if (!(await this.#isTeacher(token))) return null;
-    const { title } = this.#room();
+    const { title, starts, until, dates } = this.#room();
     const now = Date.now();
+    const periods = [...JSON.parse(dates ?? "[]"), ...(starts <= now ? [[starts, Math.max(until ?? now, now)]] : [])];
     const list = this.#list();
     const { absent, isListed } = compareClass(list ?? [], this.#all("SELECT matricule FROM students"));
     const students = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => {
@@ -459,12 +512,13 @@ export class Room extends DurableObject {
         first: visits[0]?.came ?? open?.came ?? this.#one("SELECT start FROM runs WHERE student = ? AND run = 1", s.id).start,
         last: online ? null : (visits.at(-1)?.gone ?? null),
         minutes: Math.round(spent / 60_000),
+        by: periods.map((period) => minutesIn(open ? [...visits, { came: open.came, gone: now }] : visits, period)),
         submitted: run.graded ? run.submitted : null,
         alerts: this.#countAlerts(s.id, run.run),
         listed: !list || isListed(s),
       };
     });
-    return { title, students, absent: list && absent };
+    return { title, students, absent: list && absent, dates: periods.map(([from]) => from) };
   }
 
   /** Liste officielle de la classe, ou null si tout le monde peut entrer. */
@@ -543,7 +597,7 @@ export class Room extends DurableObject {
   async course(teacherToken, studentToken, id) {
     const teacher = await this.#isTeacher(teacherToken);
     const digest = studentToken ? await hashToken(studentToken) : "";
-    if (!teacher && !(this.#exists() && this.#one("SELECT 1 FROM students WHERE token = ?", digest))) return { status: 403 };
+    if (!teacher && !(this.#exists() && this.#one("SELECT 1 FROM students WHERE token = ?", digest) && !this.#closed())) return { status: 403 };
     const found = this.#courses(teacher).find((c) => c.id === id && !c.url);
     if (!found) return { status: 404 };
     let part = 0;
@@ -680,6 +734,7 @@ export class Room extends DurableObject {
     const digest = await hashToken(token);
     const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
     if (!student) return { error: "accès refusé", status: 403 };
+    if (this.#closed() && !this.#justEnded()) return { error: "la séance est terminée", status: 409 };
     if (data.byteLength > (kind === "home" ? MAX_HOME : MAX_WORK)) return { error: "travail trop volumineux", status: 413 };
     if (kind === "home") {
       // Accepté aussi pour la machine précédente : un TP noté vient peut-être de la remplacer.
@@ -786,7 +841,8 @@ export class Room extends DurableObject {
         old.serializeAttachment({ role: "replaced" });
         old.close(4001, "remplacée");
       }
-      who.visit = this.#one("INSERT INTO visits (student, came) VALUES (?, ?) RETURNING id", student.id, who.came).id;
+      who.closed = this.#closed();
+      if (!who.closed) this.#arrive(who);
     }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, role === "teacher" ? ["teacher"] : ["student", `s${who.id}`]);
@@ -845,20 +901,45 @@ export class Room extends DurableObject {
     this.#trail(id, run, `${what} ${tab === true ? "ouvert dans un onglet" : "affiché"}`, `${course.name} (${course.url ?? (course.type === HTML ? "page" : "PDF")})`, true);
   }
 
+  #arrive(who) {
+    who.came = Date.now();
+    who.visit = this.#one("INSERT INTO visits (student, came) VALUES (?, ?) RETURNING id", who.id, who.came).id;
+  }
+
+  /** Hors des horaires : ni machine, ni sujet, ni cours. La page reste connectée et s'ouvrira toute seule. */
+  #suspend(ws, id) {
+    if (!ws.deserializeAttachment().closed) {
+      this.#away(ws, id, null, null);
+      const who = ws.deserializeAttachment();
+      this.#leave(who);
+      ws.serializeAttachment({ ...who, visit: undefined, closed: true });
+    }
+    const { title, starts, until, scene } = this.#room();
+    this.#send(ws, { t: "closed", title, scene, starts, until, now: Date.now(), ...this.#one("SELECT name, code FROM students WHERE id = ?", id) });
+  }
+
   #hello(ws, id) {
+    if (this.#closed()) return this.#suspend(ws, id);
+    const who = ws.deserializeAttachment();
+    if (who.closed) {
+      who.closed = false;
+      this.#arrive(who);
+      ws.serializeAttachment(who);
+    }
     const run = this.#run(id);
-    const { title, ask } = this.#room();
+    const { title, ask, scene } = this.#room();
     const { name, hand, code } = this.#one("SELECT name, hand, code FROM students WHERE id = ?", id);
     this.#send(ws, {
       t: "hello",
       title,
+      scene,
       name,
       code,
       run: run.run,
       start: run.start,
       now: Date.now(),
       graded: Boolean(run.graded),
-      ends: run.graded ? this.#endOf(id) : null,
+      ends: this.#limit(id),
       closing: Boolean(run.closing),
       submitted: Boolean(run.submitted),
       ask: Boolean(run.graded && !run.submitted && ask),
@@ -883,9 +964,10 @@ export class Room extends DurableObject {
     return Boolean(this.#came(id));
   }
 
-  /** Heure d'arrivée de l'étudiant connecté, sinon rien. */
+  /** Heure d'arrivée de l'étudiant connecté, sinon rien. Une page en attente de la séance ne compte pas. */
   #came(id) {
-    return this.#present(id)?.came;
+    const who = this.#present(id);
+    return who?.closed ? undefined : who?.came;
   }
 
   #present(id) {
@@ -937,7 +1019,7 @@ export class Room extends DurableObject {
         ),
       };
     });
-    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, now: Date.now(), absent: list && absent.length, students };
+    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, starts: room.starts, until: room.until, scene: room.scene, closed: isClosed(room, Date.now()), now: Date.now(), absent: list && absent.length, students };
   }
 
   #send(ws, message) {
@@ -1079,7 +1161,23 @@ export class Room extends DurableObject {
     this.#toTeachers({ t: "seen", s: student });
   }
 
+  /** Juste après la fin, les dernières touches et les fichiers sont encore en route. */
+  #justEnded() {
+    const end = this.#lastEnd();
+    return end > 0 && Date.now() < end + CLOSING_MS;
+  }
+
+  /** Dernière fin de séance, ou 0. L'enseignant a pu déjà fixer la date suivante. */
+  #lastEnd() {
+    const { until, dates } = this.#room();
+    return Math.max(0, ...[until, ...JSON.parse(dates ?? "[]").map(([, to]) => to)].filter((t) => t <= Date.now()));
+  }
+
   #fromStudent(ws, id, data) {
+    if (this.#closed()) {
+      if (data.t === "reply") return this.#send(ws, { t: "refused", id: data.id, closed: true });
+      if (!this.#justEnded() || (data.t !== "keys" && data.t !== "cmds")) return;
+    }
     if (data.t === "hand") return this.#hand(id, data.on === true); // possible aussi après la remise
     if (data.t === "away") return this.#away(ws, id, data.run, data.on); // le retour compte même après la remise
     if (data.t === "reply") return this.#reply(ws, id, data); // la règle dépend du message, pas de la machine
@@ -1098,6 +1196,7 @@ export class Room extends DurableObject {
     if (seq < run.next) return this.#send(ws, { t: "ack", run: run.run, next: run.next }); // déjà reçu
     if (seq > run.next) return this.#send(ws, { t: "resend", run: run.run, next: run.next });
     const now = Date.now();
+    if (this.#closed() && run.start + events.at(-1)[2] > this.#lastEnd() + AFTER_END_MS) return; // tapé après la fin
     const stored = [];
     for (const e of events) {
       if (e[4] !== null) {
@@ -1180,7 +1279,7 @@ export class Room extends DurableObject {
         this.#control(student, Boolean(data.on));
         break;
       case "key": {
-        if (!student || who.control !== student || typeof data.data !== "string") return;
+        if (!student || who.control !== student || typeof data.data !== "string" || this.#closed()) return;
         if (!data.data || data.data.length > 20_000) return;
         const run = this.#run(student);
         if (run.submitted) return;
@@ -1194,9 +1293,22 @@ export class Room extends DurableObject {
         break;
       }
       case "graded":
-        if (data.on && data.minutes !== null && !validMinutes(data.minutes)) return;
+        if (data.on && ((data.minutes !== null && !validMinutes(data.minutes)) || this.#closed())) return;
         this.#setGraded(Boolean(data.on), data.minutes, data.ask === true);
         break;
+      case "prolong": {
+        const room = this.#room();
+        const now = Date.now();
+        if (room.model || !validMinutes(data.minutes) || now < room.starts) return;
+        const [starts, until] = prolonged({ starts: room.starts, until: room.until ?? now }, data.minutes, now);
+        if (until - now <= 480 * 60_000) this.#move(starts, until, room.keep);
+        break;
+      }
+      case "begin": { // ouvrir avant l'heure prévue
+        const { starts, until, keep, model } = this.#room();
+        if (!model && Date.now() < starts) this.#move(Date.now(), until, keep);
+        break;
+      }
       case "extend": {
         const { graded, ends } = this.#room();
         if (!graded || !ends || Date.now() >= ends || !validMinutes(data.minutes)) return;
@@ -1208,6 +1320,7 @@ export class Room extends DurableObject {
         if (!student || !validExtra(data.extra)) return;
         this.sql.exec("UPDATE students SET extra = ? WHERE id = ?", data.extra, student);
         if (this.#unfinished().some((s) => s.id === student)) this.#toStudent(student, { t: "end", ends: this.#endOf(student), now: Date.now() });
+        this.#coverExam();
         this.#settle();
         this.#schedule();
         this.#toTeachers(this.#roster());
@@ -1254,6 +1367,7 @@ export class Room extends DurableObject {
     const now = Date.now();
     this.sql.exec("UPDATE room SET graded = ?, began = ?", Number(on), on ? now : null);
     if (on) this.sql.exec("UPDATE room SET ask = ?", Number(ask)); // gardé à la fin : les remises arrivent juste après
+    else this.#cover(now);
     this.#setEnd(on && minutes ? now + minutes * 60_000 : null);
     for (const { id } of this.#all("SELECT id FROM students")) {
       if (on) {
@@ -1279,6 +1393,11 @@ export class Room extends DurableObject {
     return personalEnd(began, ends, this.#one("SELECT extra FROM students WHERE id = ?", id).extra);
   }
 
+  /** Heure où l'étudiant ne pourra plus taper : fin de son épreuve, ou fin de la séance. */
+  #limit(id) {
+    return this.#run(id).graded ? this.#endOf(id) : this.#room().until;
+  }
+
   /** Étudiants dont l'épreuve n'est ni remise ni terminée. */
   #unfinished() {
     return this.#all("SELECT id FROM students").flatMap(({ id }) => {
@@ -1302,14 +1421,16 @@ export class Room extends DurableObject {
   /** Le relais tient l'heure de fin : elle ne dépend ni du navigateur de l'étudiant, ni de celui de l'enseignant. */
   #setEnd(ends) {
     this.sql.exec("UPDATE room SET ends = ?", ends);
+    this.#coverExam();
     this.#schedule();
-    for (const { id } of this.#all("SELECT id FROM students")) this.#toStudent(id, { t: "end", ends: this.#endOf(id), now: Date.now() });
+    for (const { id } of this.#all("SELECT id FROM students")) this.#toStudent(id, { t: "end", ends: this.#limit(id), now: Date.now() });
   }
 
-  /** Une seule alarme par séance : elle sonne à la prochaine fin d'épreuve ou à l'effacement, au plus tôt. */
+  /** Une seule alarme par séance : elle sonne au prochain début ou à la prochaine fin de séance ou d'épreuve, ou à l'effacement. */
   #schedule() {
-    const { ends, erase } = this.#room();
-    const next = [ends > Date.now() ? ends : null, ...(ends ? this.#unfinished().map((s) => s.ends) : []), erase].filter(Boolean);
+    const { ends, erase, starts, until, graded, model } = this.#room();
+    const hours = graded || model || !until ? [] : [starts, until].filter((t) => t > Date.now());
+    const next = [...hours, ends > Date.now() ? ends : null, ...(ends ? this.#unfinished().map((s) => s.ends) : []), erase].filter(Boolean);
     if (next.length) this.ctx.storage.setAlarm(Math.min(...next));
     else this.ctx.storage.deleteAlarm();
   }
@@ -1318,6 +1439,7 @@ export class Room extends DurableObject {
     if (!this.#exists()) return;
     const { erase } = this.#room();
     this.#settle();
+    this.#hours();
     if (erase && Date.now() >= erase) {
       const busy = this.#room().graded || this.#all("SELECT id FROM students").some(({ id }) => this.#online(id));
       if (!busy) return void (await this.#erase());

@@ -3,7 +3,7 @@ import { AWAY_MS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupMessages } from "./messages.js";
 import { setupReader } from "./reader.js";
-import { $, connect, countdown, el, showState, terminal } from "./ui.js";
+import { $, connect, countdown, el, setScene, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
@@ -24,6 +24,7 @@ const reader = setupReader(room, () => term.focus(), (course, tab) => link.send(
 
 async function runChecks({ id, checks }) {
   const s = session;
+  if (suspended) throw new Error("la séance est fermée");
   if (!s?.ready) throw new Error("Linux n'est pas encore prêt");
   if (s.graded || s.locked) throw new Error("elle n'existe qu'en séance libre");
   const passed = await s.machine.check(checks.map((c) => c.command));
@@ -41,6 +42,7 @@ const notice = (text) => {
   $("notice").hidden = !text;
   $("notice").textContent = text;
 };
+let suspended = false; // hors des horaires de la séance : terminal arrêté, travail gardé
 let expired = false; // plus aucune frappe après l'heure de fin, même si le réseau est coupé
 let warned = 0;
 const clock = countdown((left) => {
@@ -52,7 +54,7 @@ const clock = countdown((left) => {
   if (quiz && left <= 0) return sendAnswers(true);
   // Deux rappels seulement, pour ne pas gêner : à 5 minutes et à 1 minute de la fin.
   const step = left <= 0 ? 0 : left <= 60_000 ? 1 : left <= 300_000 && !quiz ? 5 : 0;
-  if (step !== warned) $("warning").textContent = step ? `Il reste moins de ${step === 1 ? "1 minute" : "5 minutes"} : ${quiz ? "tes réponses seront envoyées" : "ton travail sera remis"} automatiquement.` : "";
+  if (step !== warned) $("warning").textContent = step ? `Il reste moins de ${step === 1 ? "1 minute" : "5 minutes"} : ${quiz ? "tes réponses seront envoyées automatiquement" : session?.graded ? "ton travail sera remis automatiquement" : "ensuite ton terminal s'arrêtera, et ton travail sera conservé"}.` : "";
   warned = step;
   $("warning").hidden = !step;
 });
@@ -177,12 +179,14 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
   },
   onText(message) {
     if (message.t === "hello") return hello(message);
+    if (message.t === "scene") return void setScene(message.scene);
+    if (message.t === "closed") return closed(message);
     if (message.t === "hand") return hand(message.hand);
     if (message.t === "courses") return reader.courses(message.courses);
     if (message.t === "subject") return reader.subject(message.subject);
     if (message.t === "message") return messages.announce(message);
     if (message.t === "replied") return messages.replied(message);
-    if (message.t === "refused") return messages.refused(message.id);
+    if (message.t === "refused") return messages.refused(message.id, message.closed ? "La séance est fermée : ta réponse n'est pas partie. Tu pourras l'envoyer à la réouverture." : undefined);
     if (message.t === "sync") return sendScreen(true);
     if (message.t === "watch") return void (watched = message.on);
     if (message.t === "control") return void ($("control").hidden = !message.on);
@@ -190,7 +194,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       if (session) session.closing = true; // Linux démarre peut-être encore : la remise attendra
       return submit();
     }
-    if (message.t === "end") return clock(session?.done ? null : message.ends, message.now);
+    if (message.t === "end") return void (quiz || clock(session?.done ? null : message.ends, message.now)); // le temps des questions suit le sien
     if (message.t === "answered") return void (message.run === quiz?.run && closeQuiz(message.late));
     if (!session || message.run !== session.run) return;
     if (message.t === "collect") {
@@ -206,10 +210,47 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
   },
 });
 
+const moment = (ts) => new Date(ts).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+/** Séance pas encore ouverte, ou finie. La page reste connectée : le relais la rouvrira sans rechargement. */
+async function closed({ title, scene, name, code, starts, until, now }) {
+  if (!session?.ready) session = null; // arrête un démarrage en cours : il reprendra à l'ouverture
+  const s = session;
+  const first = !suspended;
+  suspended = true;
+  setScene(scene);
+  $("title").textContent = title;
+  $("name").textContent = name;
+  $("code").textContent = showCode(code);
+  $("keep").hidden = false;
+  $("mode").hidden = $("submit").hidden = $("hand").hidden = $("raised").hidden = $("control").hidden = $("keep-now").hidden = true;
+  document.querySelector(".desk").hidden = !s;
+  document.querySelector(".desk").classList.toggle("closed", Boolean(s));
+  clock(null);
+  closeQuiz();
+  reader.courses([]);
+  reader.subject([]);
+  notice(now < starts
+    ? `La séance ouvre le ${moment(starts)}. Laisse cette page ouverte ou reviens avec le même lien : ton terminal s'ouvrira tout seul, et tu reprendras ton travail s'il y en a un.`
+    : `La séance est terminée depuis le ${moment(until)}. Ton terminal est arrêté et ton travail est conservé. Si l'enseignant prolonge la séance ou fixe une autre date, tu continueras ici, avec le même lien.`);
+  if (!first || !s || s.done) return;
+  flushKeys();
+  sendCommands(s);
+  await keep(s, true);
+  if (s.dirty) await keep(s, true); // un enregistrement était déjà parti sans les dernières touches
+  await save(s).catch(() => {}); // pour l'export de l'enseignant ; le journal des touches suffit à reprendre
+}
+
 async function hello(message) {
+  const reopened = suspended;
+  suspended = false;
+  setScene(message.scene);
+  document.querySelector(".desk").hidden = $("keep-now").hidden = false;
+  document.querySelector(".desk").classList.remove("closed");
   $("title").textContent = message.title;
   $("name").textContent = message.name;
   $("mode").hidden = !message.graded;
+  $("clock-label").textContent = message.graded ? "Temps restant" : "Fin de la séance dans";
   $("keep").hidden = message.graded;
   $("code").textContent = showCode(message.code);
   $("submit").hidden = !message.graded || message.submitted;
@@ -227,6 +268,10 @@ async function hello(message) {
     sendBatches();
     if (session.ready) sendCommands(session);
     sendScreen(true);
+    if (reopened) {
+      session.origin = Math.min(session.origin, performance.now() - (message.now - message.start)); // l'ordinateur a pu dormir
+      if (session.ready) notice(session.done ? farewell() : "La séance est ouverte : continue où tu t'étais arrêté.");
+    }
     if (message.closing && !message.submitted) submit();
     if (message.submitted && session.ready && !session.done) finished(); // confirmation perdue dans une coupure
     return;
@@ -324,7 +369,7 @@ function sendScreen(full = false) {
 
 function input(text, teacher = null) {
   const s = session;
-  if (!s || s.locked || expired) return;
+  if (!s || s.locked || suspended || expired) return;
   if (!s.ready) return void (teacher !== null && s.queued.push([text, teacher]));
   const { marks, bytes, wait } = s.machine.position;
   s.events.push([marks, bytes, elapsed(s), wait, ...(teacher === null ? [text] : [null, teacher])]);
@@ -401,7 +446,7 @@ async function save(s) {
 }
 
 /** Garde le dossier personnel pour la séance suivante. Rien ne part si les fichiers n'ont pas changé. */
-const keep = (s) => (s.keeping ??= saveHome(s).finally(() => (s.keeping = null)));
+const keep = (s, last = false) => (suspended && !last ? undefined : (s.keeping ??= saveHome(s).finally(() => (s.keeping = null))));
 async function saveHome(s) {
   if (!s.ready || s.graded || s.locked) return;
   s.dirty = false;

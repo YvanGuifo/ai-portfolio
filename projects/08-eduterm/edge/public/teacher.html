@@ -12,7 +12,8 @@
 <main>
 <div class="board"><div><h1 id="title"></h1>
 <dl class="figures"><div><dt>en ligne</dt><dd id="n-online">0</dd></div><div><dt>mains levées</dt><dd id="n-hands">0</dd></div><div><dt>travaux rendus</dt><dd id="n-done">0</dd></div><div><dt>alertes</dt><dd id="n-alerts">0</dd></div></dl>
-<p class="invite">Code de la classe <strong id="room"></strong></p></div>
+<p class="invite">Code de la classe <strong id="room"></strong></p>
+<section class="hours" aria-label="Horaire de la séance"><p id="hours" role="status"></p><div class="actions"><button id="begin" hidden>Ouvrir maintenant</button><select id="longer" aria-label="Durée à ajouter à la séance"><option value="5">5 min</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">1 h</option><option value="120">2 h</option></select><button id="prolong">Prolonger la séance</button><a class="button" data-next="date" hidden>Fixer une autre date</a></div></section></div>
 <section class="exam" aria-label="TP noté"><p id="exam-title">Aucun TP noté en cours</p><strong id="left" class="big" role="timer" hidden></strong><progress id="spent" max="1" hidden aria-label="Temps écoulé"></progress><p id="exam-end" class="dim">Choisis une durée, puis lance l'épreuve pour toute la classe.</p>
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div>

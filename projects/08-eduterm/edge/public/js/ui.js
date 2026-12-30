@@ -82,6 +82,9 @@ export function quizView({ questions, answers, pasted }) {
       el("p", { className: "dim", textContent: `À chercher : ${hint}` })));
 }
 
+/** Décor de la page : le nom vient d'une liste fixe, et le style fait le reste. */
+export const setScene = (name) => (document.body.dataset.scene = name ?? "massif");
+
 export async function post(path, data) {
   const text = JSON.stringify(data);
   const response = await fetch(path, {

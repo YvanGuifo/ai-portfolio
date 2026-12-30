@@ -18,7 +18,17 @@ Toutes les pages ont un mode clair et un mode sombre. Sans choix, elles suivent 
 
 - **Mes séances** : la liste de ses séances en cours, programmées et passées. Une séance se crée tout de suite
   ou à l'avance (date, heure, durée) ; elle peut être modifiée, et annulée tant que personne n'est entré.
-  L'horaire sert à classer la liste : il ne démarre pas un TP noté et n'empêche pas d'entrer.
+  L'horaire ne démarre pas un TP noté.
+- **Fin de séance** : à l'heure prévue, le relais arrête les terminaux et refuse les frappes, les inscriptions et les cours. Le
+  travail est conservé, et l'enseignant peut toujours revoir, noter et exporter. Avant l'heure de début, un étudiant peut
+  s'inscrire, mais son terminal attend ; l'enseignant peut ouvrir plus tôt. Un TP noté, ses temps majorés et ses questions
+  ne sont jamais coupés : la séance est prolongée d'autant.
+- **Prolonger** une séance, avant ou après sa fin, de 5 minutes à 2 heures : la page de l'étudiant se rouvre toute seule.
+- **Décor de la séance** : massif (par défaut), forêt, archipel, ville ou dunes, choisi avec l'horaire et changé en
+  direct chez les étudiants. Images dessinées pour EduTerm, dans `public/img/fonds/`.
+- **Rouvrir à une autre date**, autant de fois que nécessaire, une date à la fois : même lien, mêmes étudiants, et chacun
+  continue dans la même machine. La présence compte les minutes de chaque date. Un TP noté rendu reste figé : pour continuer
+  après lui, utiliser « Séance suivante ». Après un rechargement, l'horloge de la machine repart de la première date.
 - **Supprimer une séance** : efface la séance, ses cours et tout ce que les étudiants y ont laissé (nom, matricule,
   présence, touches, travaux, messages, notes). Impossible pendant un TP noté. Les fichiers déjà exportés ne sont
   pas concernés. Cloudflare permet encore de
@@ -185,6 +195,8 @@ node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP 
 node e2e/liste.mjs               # liste de la classe : import CSV, entrées refusées, absents, séance suivante
 node e2e/exercices.mjs           # exercices vérifiés : indices, avancée de la classe, résultats forgés, TP noté
 node e2e/explique.mjs            # questions à la remise : brouillon, collage, temps limité, lecture, export
+node e2e/horaire.mjs             # fin de séance, prolongation, TP noté à cheval, réouverture à une autre date
+node e2e/decors.mjs              # cinq décors, changés en direct, contraste mesuré sur l'image, trois largeurs
 node e2e/temps.mjs               # temps majoré : une fin par étudiant, remise automatique, prolongation
 node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
 node e2e/document.mjs            # document donné comme sujet : Markdown, page web, PDF (Chromium complet requis)
