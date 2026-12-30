@@ -54,7 +54,8 @@ ai-portfolio/
 │   ├── 04-customer-support-agent/
 │   ├── 05-multi-agent-research/
 │   ├── 06-production-fastapi-langgraph/
-│   └── 07-enterprise-ai-assistant/  ⭐ Projet portfolio FDE
+│   ├── 07-enterprise-ai-assistant/  ⭐ Projet portfolio FDE
+│   └── 08-eduterm/                  🐧 Terminaux Linux pour les TP, en ligne
 ├── certifications/                 🎓 Préparation certifications
 ├── resources/                      📚 Liens, cheatsheets, références
 ├── articles/                       ✍️ Brouillons d'articles LinkedIn
@@ -76,6 +77,14 @@ ai-portfolio/
 | 05 | Multi-Agent Research | S6 | LangGraph, agents parallèles, convergence | ⬜ |
 | 06 | Production FastAPI + LangGraph | S6 | FastAPI, Docker, LangSmith, sécurité | ⬜ |
 | 07 | **Enterprise AI Assistant** ⭐ | S9-10 | Full stack FDE end-to-end | ⬜ |
+| 08 | [**EduTerm**](projects/08-eduterm/README.md) 🐧 | Hors programme | Cloudflare Workers, Durable Objects, WebAssembly (v86), FastAPI, Docker | ✅ En ligne |
+
+### 🐧 EduTerm
+
+[![EduTerm : toute une classe sous Linux, dans le navigateur](projects/08-eduterm/edge/docs/accueil.jpg)](projects/08-eduterm/README.md)
+
+Chaque étudiant a un terminal Linux dans son navigateur, sans rien installer. L'enseignant voit tous les écrans en direct,
+prend la main, lance un TP noté chronométré et le relit touche par touche. [Découvrir le projet](projects/08-eduterm/README.md).
 
 ---
 

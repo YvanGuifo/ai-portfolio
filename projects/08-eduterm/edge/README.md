@@ -7,9 +7,17 @@ transmet les écrans à l'enseignant et conserve le journal des touches.
 
 Cette version est séparée d'EduTerm (dossier `../backend`), qu'elle ne modifie pas.
 
-| Prise en main | Vérification d'un TP noté |
+![La classe en direct](docs/classe.jpg)
+
+| Page de l'étudiant, exercices vérifiés | Prise en main |
 |---|---|
-| ![prise en main](docs/prise-en-main.png) | ![vérification](docs/verification.png) |
+| ![étudiant](docs/etudiant.jpg) | ![prise en main](docs/prise-en-main.jpg) |
+| **Tous les écrans, mode sombre** | **TP noté chronométré** |
+| ![écrans](docs/ecrans.jpg) | ![TP noté](docs/tp-note.jpg) |
+| **Relecture d'un TP noté et grille** | **Créer une séance et choisir son décor** |
+| ![relecture](docs/relecture.jpg) | ![nouvelle séance](docs/seance.jpg) |
+
+Les noms et les travaux de ces captures sont fictifs ; `node e2e/captures.mjs` les refait.
 
 Toutes les pages ont un mode clair et un mode sombre. Sans choix, elles suivent le réglage de l'appareil ; les boutons
 « Clair » et « Sombre » gardent le choix dans le navigateur. Sur petit écran, la barre des sections se replie sous « Menu ».
@@ -186,6 +194,7 @@ cp .dev.vars.example .dev.vars   # puis changer CREATE_CODE (12 caractères au m
 npm run dev                      # http://localhost:8787
 npm test                         # règles du journal, des exports et des comptes
 node e2e/load.mjs 40 30          # 40 étudiants fictifs pendant 30 s, relais seul (voir le fichier)
+node e2e/captures.mjs            # refait les images de ce README
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
 node e2e/apparence.mjs           # modes clair et sombre, contrastes, petits écrans, liste et écrans, raccourcis
 node e2e/suppression.mjs         # suppression d'une séance et de ses données
