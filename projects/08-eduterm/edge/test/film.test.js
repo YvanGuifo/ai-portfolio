@@ -35,6 +35,16 @@ test("la frise porte collages, pauses, échecs, alertes et prises en main, dans 
   ]);
 });
 
+test("la frappe du binôme se distingue de l'étudiant et de l'enseignant", () => {
+  const f = film({ events: [key(0, "a"), key(10, "b", 0, "binôme"), key(20, "c", 0, "binôme"), key(30, "d", 0, "enseignant"), key(40, "texte collé ici\r", 0, "binôme")] });
+  assert.deepEqual(kinds(f), [
+    [10, "binôme", "l'autre étudiant du binôme tape"],
+    [30, "enseignant", "tu as pris la main"],
+    [40, "binôme", "l'autre étudiant du binôme tape"],
+    [40, "collage", "16 caractères : texte collé ici"],
+  ]);
+});
+
 test("attendre un programme lent n'est pas une pause", () => {
   assert.deepEqual(kinds(film({ events: [key(0, "\r"), key(100_000, "a", 95_000)] })), []);
   assert.deepEqual(kinds(film({ events: [key(0, "\r"), key(100_000, "a", 5000)] })), [[5000, "pause", "1 min 35 s"]]);

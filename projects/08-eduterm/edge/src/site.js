@@ -5,6 +5,7 @@ import { quotaDay } from "../public/js/usage.js";
 const DAY_MS = 86_400_000;
 const KEPT_DAYS = 30;
 const MAX_LOG = 100;
+const MAX_CATALOG = 500;
 
 export class Site extends DurableObject {
   #sql = this.ctx.storage.sql;
@@ -14,6 +15,7 @@ export class Site extends DurableObject {
     this.#sql.exec(`
       CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, written INTEGER, requests INTEGER, seconds INTEGER) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS accounts (login TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS catalog (id TEXT PRIMARY KEY, title TEXT, author TEXT, note TEXT, minutes INTEGER, ts INTEGER) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, ts INTEGER, action TEXT, login TEXT);`);
   }
 
@@ -45,6 +47,28 @@ export class Site extends DurableObject {
   note(action, login) {
     this.#sql.exec("INSERT INTO log (ts, action, login) VALUES (?, ?, ?)", Date.now(), action, login);
     this.#sql.exec("DELETE FROM log WHERE id <= (SELECT max(id) FROM log) - ?", MAX_LOG);
+  }
+
+  /** Modèles de TP mis à disposition de tous les comptes. La séance d'origine garde le droit de copie. */
+  catalog() {
+    return this.#sql.exec("SELECT * FROM catalog ORDER BY title COLLATE NOCASE").toArray();
+  }
+
+  publish({ id, title, author, note, minutes }) {
+    const { n } = this.#sql.exec("SELECT count(*) AS n FROM catalog WHERE id <> ?", id).one();
+    if (n >= MAX_CATALOG) return { error: "le catalogue est plein", status: 409 };
+    this.#sql.exec("INSERT OR REPLACE INTO catalog VALUES (?, ?, ?, ?, ?, ?)", id, title, author, note, minutes, Date.now());
+    return {};
+  }
+
+  /** Le modèle a changé de nom ou de durée. */
+  retitle(id, title, minutes) {
+    this.#sql.exec("UPDATE catalog SET title = ?, minutes = ? WHERE id = ?", title, minutes, id);
+  }
+
+  /** Renvoie l'entrée retirée, pour la trace de l'administrateur. */
+  withdraw(id) {
+    return this.#sql.exec("DELETE FROM catalog WHERE id = ? RETURNING title, author", id).toArray()[0];
   }
 
   overview() {

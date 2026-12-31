@@ -1,5 +1,5 @@
 // Film d'un TP : ce que la relecture a affiché, replacé aux heures des touches. Aucun accès au DOM ni au réseau.
-import { duration, isPaste } from "./journal.js";
+import { MATE, duration, isPaste } from "./journal.js";
 
 /** Une attente plus longue apparaît comme une pause ; sur la frise, elle n'occupe que cette durée. */
 export const PAUSE_MS = 60_000;
@@ -31,8 +31,9 @@ export function buildFilm({ start, events, outputs, commands, alerts }) {
     const before = keys[i - 1] ?? 0;
     const idle = keys[i] - before - (i ? wait : 0); // l'attente d'un programme lent n'est pas une pause
     if (idle >= PAUSE_MS) marks.push({ t: keys[i] - idle, end: keys[i], kind: "pause", text: duration(idle) });
-    const teacher = event.length === 6;
-    if (teacher && events[i - 1]?.length !== 6) marks.push({ t: keys[i], kind: "enseignant", text: "tu as pris la main" });
+    const who = event[5]; // rien : l'étudiant dont c'est la machine
+    const teacher = event.length === 6 && who !== MATE;
+    if (who && events[i - 1]?.[5] !== who) marks.push({ t: keys[i], ...(teacher ? { kind: "enseignant", text: "tu as pris la main" } : { kind: MATE, text: "l'autre étudiant du binôme tape" }) });
     if (!teacher && isPaste(text)) marks.push({ t: keys[i], kind: "collage", text: `${count([...text].length)} : ${visible(text)}` });
   });
   for (const { ts, kind, detail } of alerts)

@@ -8,12 +8,12 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 | Moment | Fonctionnalités |
 |---|---|
 | [1. Compte enseignant](#1-compte-enseignant) | compte sans e-mail, code de secours, changement de mot de passe, administrateur, quota du jour |
-| [2. Séances](#2-séances) | création, horaire, fin réelle, prolongation, nouvelles dates, décors, modèles, réutilisation, partage |
+| [2. Séances](#2-séances) | création, horaire, fin réelle, prolongation, nouvelles dates, décors, modèles, réutilisation, catalogue commun, partage |
 | [3. Étudiants](#3-étudiants) | lien de la classe, liste officielle, matricule, présence, code de reprise |
 | [4. Poste Linux](#4-poste-linux-de-létudiant) | terminal complet dans l'onglet, commandes installées, reprise après rechargement |
-| [5. Suivi en direct](#5-suivi-en-direct) | liste, écrans, prise en main, signaux, mains levées, messages, sorties de page |
+| [5. Suivi en direct](#5-suivi-en-direct) | liste, écrans, prise en main, signaux, mains levées, messages, sorties de page, travail en binôme |
 | [6. Cours et sujets](#6-cours-et-sujets) | documents, sujet commun, exercices individualisés, exercices vérifiés |
-| [7. TP noté](#7-tp-noté) | machine neuve, chronomètre, temps majoré, remise automatique, alertes, questions à la remise |
+| [7. TP noté](#7-tp-noté) | machine neuve, chronomètre, temps majoré, remise automatique, alertes, Safe Exam Browser, questions à la remise |
 | [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail, copies qui se ressemblent |
 | [9. Notation](#9-notation) | grille modifiable, notes, statistiques, export CSV |
 | [10. Après la séance](#10-après-la-séance) | export des travaux, bilan du semestre, séance suivante, suppression, effacement automatique |
@@ -59,6 +59,10 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
   la suppression ou l'effacement de la séance d'origine.
 - **Réutiliser** pour un autre groupe : cours, sujet, grille et durée sont copiés, jamais les étudiants ni leurs travaux.
   Chaque copie est indépendante du modèle.
+- **Catalogue commun** : un enseignant y publie un modèle de TP, avec quelques lignes pour ses collègues ; les autres en prennent une copie, qu'ils
+  modifient librement. L'original ne change pas, et une copie déjà prise reste après un retrait. Tous les comptes enseignants du site voient
+  l'identifiant de l'auteur et, dans leur copie, les réponses attendues : ne pas y mettre un sujet d'examen à venir. L'auteur retire son
+  modèle quand il veut, l'administrateur aussi. 500 modèles au plus. EduTerm ne relit pas ce contenu.
 - **Partager** avec 10 collègues au plus, par leur identifiant EduTerm. Un collègue suit la classe, prend la main, gère les
   cours, lance un TP noté, note et exporte. Seul le propriétaire modifie, partage ou supprime la séance, ou supprime un étudiant. L'accès
   se retire à tout moment, et un collègue peut quitter la séance de lui-même. Il n'y a qu'une note par étudiant : si deux
@@ -124,6 +128,12 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Sorties de la page** de plus de 2 secondes : signalées en direct, avec leur durée, en distinguant un onglet quitté d'une
   autre fenêtre utilisée. Les cours ouverts sont notés aussi. L'adresse visitée ailleurs reste inconnue, et une sortie
   n'est pas une preuve de fraude.
+- **Travail en binôme**, en séance libre : l'enseignant réunit deux étudiants sur une seule machine. Ils voient le même écran et tapent tous les
+  deux, chacun sur son ordinateur. Le travail et le sujet sont communs, chacun garde sa note.
+  - La machine tourne dans la page de l'un des deux : s'il s'absente, l'autre attend son retour. La machine de l'autre est gardée à part, et il la retrouve à la séparation.
+  - Chacun emporte le travail commun à la « Séance suivante », si le binôme n'a pas été séparé avant.
+  - Le film du travail montre quand l'autre étudiant tape, selon la page de celui qui a la machine : c'est une indication, pas une preuve.
+  - Un TP noté reste individuel : le binôme se sépare au démarrage, et chacun reçoit sa machine.
 
 | Tous les écrans, mode sombre | Prise en main |
 |---|---|
@@ -169,6 +179,14 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Remise** par l'étudiant quand il a fini, ou automatique à la fin du temps, même si l'enseignant a fermé son onglet.
 - **Alertes** : collage, déconnexion, sortie de la page, touches envoyées en décalage ou après la fin, frappe attribuée à tort
   à l'enseignant. Une alerte est un signal à examiner, pas une preuve.
+- **Safe Exam Browser exigé**, au choix : l'enseignant colle la clé de configuration (« Config Key ») de son fichier SEB, 5 au plus. Un étudiant dont la page
+  n'apporte pas cette clé ne reçoit ni machine, ni sujet, ni document pendant l'épreuve. Il est prévenu dès la séance libre, et l'enseignant voit
+  qui n'est pas prêt.
+  - « Autoriser sans SEB » laisse entrer un étudiant, par exemple si son ordinateur ne peut pas installer SEB : il n'existe pas pour Linux.
+  - La clé change dès que le fichier est modifié, et le réglage n'est pas repris par « Réutiliser ».
+  - Il faut SEB 3.4 sous Windows ou 3.0 sous macOS et iOS, au moins ([documentation](https://safeexambrowser.org/developer/seb-config-key.html)).
+  - Ce contrôle élève la barrière sans la rendre infranchissable : un étudiant habile qui sait lire le fichier SEB peut calculer la clé. **Il a été
+    essayé avec une imitation de SEB, pas encore avec le vrai logiciel** : faire un essai avant une épreuve.
 - **Explique ton travail**, coché par défaut : à la remise, 3 questions sur les propres commandes de l'étudiant (en expliquer une, trouver
   la cause d'une erreur ou justifier un choix, prévoir l'effet d'un changement). Il a 6 minutes, majorées comme son épreuve,
   et le TP rendu ne change plus.

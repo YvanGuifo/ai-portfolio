@@ -101,6 +101,9 @@ node e2e/liste.mjs               # liste de la classe : import CSV, entrées ref
 node e2e/exercices.mjs           # exercices vérifiés : indices, avancée de la classe, résultats forgés, TP noté
 node e2e/explique.mjs            # questions à la remise : brouillon, collage, temps limité, lecture, export
 node e2e/bilan.mjs               # bilan du semestre et comparaison des copies
+node e2e/catalogue.mjs           # catalogue commun : publier un modèle, en prendre une copie, le retirer
+node e2e/seb.mjs                 # Safe Exam Browser exigé en TP noté (SEB imité d'après sa documentation)
+node e2e/binome.mjs              # deux étudiants sur une machine, absence, séparation, TP noté individuel
 node e2e/horaire.mjs             # fin de séance, prolongation, TP noté à cheval, réouverture à une autre date
 node e2e/dates.mjs               # dates récurrentes : semestre en une fois, ouverture automatique, prolongation jusqu'à la date suivante
 node e2e/decors.mjs              # cinq décors, changés en direct, contraste mesuré sur l'image, trois largeurs
@@ -179,7 +182,7 @@ même image, et chaque construction en produit une nouvelle.
 - Un ordinateur surchargé peut fausser une relecture : un essai lancé pendant deux autres a donné « écart » sur un travail honnête,
   « conforme » une fois seul. Avant de conclure à une fraude, relancer « Vérifier » sans autre programme lourd.
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
-- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, les ordinateurs des étudiants. Firefox et Safari : essai par l'enseignant le 31/12/2026, sans problème signalé, avant la lecture seule des documents ; les essais automatiques n'utilisent que Chromium.
+- Pas encore essayé : le vrai Safe Exam Browser, le binôme entre deux ordinateurs sur Internet, la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, les ordinateurs des étudiants. Firefox et Safari : essai par l'enseignant le 31/12/2026, sans problème signalé, avant la lecture seule des documents ; les essais automatiques n'utilisent que Chromium.
 
 ## Licences
 

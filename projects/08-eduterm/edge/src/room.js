@@ -3,12 +3,13 @@
 // Le relais ne fait jamais confiance au navigateur de l'étudiant : il numérote et date lui-même ce
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
-import { AWAY_MS, MAX_HOME, TURN_MS, addBlock, cleanMessage, cleanReason, duration, eraseTime, failures, isClosed, isPaste, minutesIn, personalEnd, prolonged, validEvents, validExtra, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
+import { AWAY_MS, MATE, MAX_HOME, TURN_MS, addBlock, cleanMessage, cleanReason, duration, eraseTime, failures, isClosed, isPaste, minutesIn, personalEnd, prolonged, validEvents, validExtra, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
 import { HTML, MAX_COURSES } from "../public/js/course.js";
 import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels, feedback } from "../public/js/grades.js";
 import { draw, parseChecks, randomInt } from "../public/js/subject.js";
 import { JOURNAL, Log } from "./log.js";
+import { cleanKeys, proves } from "../public/js/seb.js";
 import { answerTime, answered, chooseQuestions, shownQuiz } from "./questions.js";
 import { hashToken, randomText } from "./secrets.js";
 
@@ -60,6 +61,7 @@ export class Room extends DurableObject {
   #lastEvent = 0;
   #log = null;
   #timer = null;
+  #guests = null; // binômes actifs : étudiant invité → étudiant dont la machine sert aux deux
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -103,6 +105,7 @@ export class Room extends DurableObject {
       }
       if (!columns.includes("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT");
       if (!columns.includes("upcoming")) this.sql.exec(`ALTER TABLE room ADD COLUMN upcoming TEXT; ALTER TABLE students ADD COLUMN reason TEXT; ${FEEDBACK}`);
+      if (!columns.includes("published")) this.sql.exec("ALTER TABLE room ADD COLUMN published INTEGER; ALTER TABLE room ADD COLUMN seb TEXT; ALTER TABLE students ADD COLUMN free INTEGER; ALTER TABLE students ADD COLUMN pair INTEGER");
       if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'journal'")) this.sql.exec(JOURNAL);
       this.#log = new Log(this.sql.exec);
       if (!columns.includes("dates")) {
@@ -178,8 +181,8 @@ export class Room extends DurableObject {
       this.sql.exec(`
         CREATE TABLE room (token TEXT, title TEXT, image TEXT, graded INTEGER, created INTEGER,
           began INTEGER, ends INTEGER, starts INTEGER, until INTEGER, grid TEXT,
-          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT, ask INTEGER, dates TEXT, scene TEXT, upcoming TEXT);
-        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT, extra INTEGER DEFAULT 0, reason TEXT);
+          keep INTEGER, erase INTEGER, removed INTEGER, model INTEGER, previous TEXT, subject TEXT, list TEXT, ask INTEGER, dates TEXT, scene TEXT, upcoming TEXT, published INTEGER, seb TEXT);
+        CREATE TABLE students (id INTEGER PRIMARY KEY, token TEXT, name TEXT, matricule TEXT, hand INTEGER, code TEXT, extra INTEGER DEFAULT 0, reason TEXT, free INTEGER, pair INTEGER);
         CREATE TABLE runs (student INTEGER, run INTEGER, start INTEGER, graded INTEGER,
           closing INTEGER, submitted INTEGER, files TEXT, final TEXT, checked TEXT, quiz TEXT,
           PRIMARY KEY (student, run)) WITHOUT ROWID;
@@ -244,9 +247,30 @@ export class Room extends DurableObject {
   }
 
   async content(token) {
-    if (!(await this.#isTeacher(token))) throw new Error("accès refusé");
+    if (!(await this.reusable(token))) throw new Error("accès refusé");
     const { grid, subject, list } = this.#room();
-    return { grid, subject, list, courses: this.#all("SELECT * FROM courses"), previous: this.previous() };
+    const mine = await this.#isTeacher(token); // le catalogue ne donne jamais la liste de la classe ni les séances d'avant
+    return { grid, subject, list: mine ? list : null, courses: this.#all("SELECT * FROM courses"), previous: mine ? this.previous() : [] };
+  }
+
+  /** Cette séance peut-elle servir de base ? Oui à ceux qui la mènent, et à tous les comptes si c'est un modèle publié. */
+  async reusable(token) {
+    return (await this.#isTeacher(token)) || (Boolean(token) && this.#exists() && Boolean(this.#room().published));
+  }
+
+  /** Met un modèle dans le catalogue commun, ou l'en retire. */
+  async publish(token, on) {
+    if (!(await this.#isOwner(token))) return { error: "accès refusé", status: 403 };
+    const { model, title, starts, until } = this.#room();
+    if (!model) return { error: "seul un modèle se publie : garde d'abord cette séance comme modèle", status: 409 };
+    this.sql.exec("UPDATE room SET published = ?", Number(on));
+    return { title, minutes: Math.round((until - starts) / 60_000) };
+  }
+
+  /** Retrait par l'administrateur : le relais a vérifié que c'est bien lui. */
+  withdraw() {
+    if (this.#exists()) this.sql.exec("UPDATE room SET published = 0");
+    return {};
   }
 
   #other(id) {
@@ -258,6 +282,11 @@ export class Room extends DurableObject {
     return this.#exists() ? JSON.parse(this.#room().previous ?? "[]") : [];
   }
 
+  /** Ce que la page d'entrée doit savoir avant qu'un étudiant ne s'inscrive. */
+  door() {
+    return { previous: this.previous(), seb: this.#exists() && Boolean(this.#sebKeys().length) };
+  }
+
   /** L'étudiant de ce navigateur, pour lui éviter de retaper son nom et son code. */
   async me(token) {
     const digest = await hashToken(token);
@@ -266,14 +295,15 @@ export class Room extends DurableObject {
 
   /** Appelé par la séance suivante. Un TP noté n'est jamais repris : on remonte au dernier travail libre. */
   left(code, matricule) {
-    const student = this.#exists() && this.#one("SELECT id, extra, matricule FROM students WHERE code = ?", code);
+    const student = this.#exists() && this.#one("SELECT id, extra, matricule, pair FROM students WHERE code = ?", code);
     if (!student || matriculeKey(student.matricule ?? "") !== matriculeKey(matricule)) return null;
+    const source = student.pair ?? student.id; // en binôme, chacun repart avec le travail fait ensemble, même si un TP noté l'a suivi
     const work = this.#one(
       `SELECT data FROM works w JOIN runs r ON r.student = w.student AND r.run = w.run
        WHERE w.student = ? AND w.kind IN ('home', 'start') AND NOT coalesce(r.graded, 0) ORDER BY w.run DESC, w.kind LIMIT 1`,
-      student.id,
+      source,
     );
-    return { data: work?.data ?? null, extra: student.extra, subject: this.#subjectRow(student.id, 0)?.data ?? null };
+    return { data: work?.data ?? null, extra: student.extra, subject: this.#subjectRow(source, 0)?.data ?? null };
   }
 
   /** Dernier travail laissé avec ce code. Un étudiant absent à une séance reprend celui d'avant. */
@@ -290,7 +320,7 @@ export class Room extends DurableObject {
   }
 
   async parts(token, course, part) {
-    if (!(await this.#isTeacher(token))) throw new Error("accès refusé");
+    if (!(await this.reusable(token))) throw new Error("accès refusé");
     return this.#all("SELECT * FROM course_parts WHERE (course, part) > (?, ?) ORDER BY course, part LIMIT ?", course, part, BATCH);
   }
 
@@ -365,6 +395,7 @@ export class Room extends DurableObject {
       dates: JSON.parse(dates ?? "[]").length,
       later: this.#later(),
       model: Boolean(model),
+      published: Boolean(this.#room().published),
       scene,
       mine,
       owner: mine ? null : this.#one("SELECT owner FROM teachers WHERE token = ?", digest)?.owner,
@@ -383,7 +414,7 @@ export class Room extends DurableObject {
     this.sql.exec("UPDATE room SET title = ?, scene = ?, upcoming = ?", title, scene, JSON.stringify(this.#room().model ? [] : later));
     for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, { t: "scene", scene });
     this.#move(starts, until, keep);
-    return true;
+    return { published: Boolean(this.#room().published) };
   }
 
   /** Change l'horaire. Une date déjà passée avec des étudiants reste dans la liste, pour la présence. */
@@ -437,7 +468,10 @@ export class Room extends DurableObject {
     for (const ws of this.ctx.getWebSockets("student")) {
       const who = ws.deserializeAttachment();
       if (who?.role !== "student") continue;
-      if (closed || who.closed) this.#hello(ws, who.id);
+      if (closed || who.closed) {
+        this.#hello(ws, who.id);
+        this.#tellMate(who.id);
+      }
       else this.#send(ws, { t: "end", ends: this.#limit(who.id), now: Date.now() });
     }
     this.#toTeachers(this.#roster());
@@ -480,18 +514,22 @@ export class Room extends DurableObject {
       ws.close(4001, "non inscrit");
     }
     this.#write();
+    const mate = this.#mate(id);
     this.ctx.storage.transactionSync(() => {
       this.#log.pack(); // une ligne du journal mêle toute la classe
       for (const table of ["runs", "batches", "commands", "teacher_keys", "alerts", "visits", "works", "messages", "marks", "feedback", "subjects", "results"])
         this.sql.exec(`DELETE FROM ${table} WHERE student = ?`, id);
       this.sql.exec("DELETE FROM students WHERE id = ?", id);
+      this.sql.exec("UPDATE students SET pair = NULL WHERE pair = ?", id);
       this.sql.exec("UPDATE room SET removed = max(coalesce(removed, 0), ?)", id);
     });
+    if (mate) this.#rejoin(mate);
     this.#toTeachers(this.#roster());
     return {};
   }
 
   async #erase() {
+    const { published } = this.#room();
     for (const ws of this.ctx.getWebSockets()) {
       ws.serializeAttachment({ role: "closed" }); // plus aucune table où noter son départ
       ws.close(4001, "supprimée");
@@ -499,7 +537,7 @@ export class Room extends DurableObject {
     clearTimeout(this.#timer);
     this.#timer = this.#log = null;
     await this.ctx.storage.deleteAll(); // l'alarme comprise
-    return {};
+    return { published: Boolean(published) };
   }
 
   async join(token, name, matricule, image, code, fresh) {
@@ -553,20 +591,22 @@ export class Room extends DurableObject {
 
   async log(token, student) {
     if (!(await this.#isTeacher(token))) return null;
-    const run = this.#run(student);
+    const source = this.#source(student);
+    const run = this.#run(source);
     if (!run) return null;
     const { name, matricule } = this.#one("SELECT name, matricule FROM students WHERE id = ?", student);
-    const where = [student, run.run];
+    const where = [source, run.run];
     return {
       name,
       matricule,
+      pair: this.#nameOf(this.#mate(student)),
       image: this.#room().image,
       run: run.run,
       start: run.start,
-      resumed: this.#works(student, run.run).includes("start"),
+      resumed: this.#works(source, run.run).includes("start"),
       graded: Boolean(run.graded),
       submitted: run.submitted,
-      subject: run.graded ? this.#received(student, run) : this.#withResults(student),
+      subject: run.graded ? this.#received(source, run) : this.#withResults(source),
       files: run.files ? JSON.parse(run.files) : null,
       final: run.final ? JSON.parse(run.final) : null,
       quiz: run.quiz ? JSON.parse(run.quiz) : null,
@@ -643,7 +683,7 @@ export class Room extends DurableObject {
 
   #sendCourses() {
     const message = JSON.stringify({ t: "courses", courses: this.#courses() });
-    for (const ws of this.ctx.getWebSockets("student")) this.#send(ws, message);
+    for (const { id } of this.#all("SELECT id FROM students")) if (!this.#barred(id)) this.#toStudent(id, message);
   }
 
   async courses(token) {
@@ -682,6 +722,7 @@ export class Room extends DurableObject {
     const teacher = await this.#isTeacher(teacherToken);
     const digest = studentToken ? await hashToken(studentToken) : "";
     if (!teacher && !(this.#exists() && this.#one("SELECT 1 FROM students WHERE token = ?", digest) && !this.#closed())) return { status: 403 };
+    if (!teacher && this.#barred(this.#one("SELECT id FROM students WHERE token = ?", digest).id)) return { status: 403 };
     const found = this.#courses(teacher).find((c) => c.id === id && !c.url);
     if (!found) return { status: 404 };
     let part = 0;
@@ -709,7 +750,7 @@ export class Room extends DurableObject {
     if (!(await this.#isTeacher(token))) return false;
     this.sql.exec("UPDATE room SET subject = ?", JSON.stringify(reserve));
     for (const { id } of this.#all("SELECT id FROM students"))
-      if (this.#online(id)) this.#toStudent(id, { t: "subject", subject: this.#handOut(id) });
+      if (this.#online(id) && !this.#barred(id)) this.#toStudent(id, { t: "subject", subject: this.#given(id) });
     this.#toTeachers(this.#roster());
     return true;
   }
@@ -743,6 +784,13 @@ export class Room extends DurableObject {
     return shown(subject);
   }
 
+  /** Sujet à afficher : en binôme, celui de la machine partagée. Les tests ne se lancent que là où elle tourne. */
+  #given(id) {
+    const source = this.#source(id);
+    const subject = this.#handOut(source);
+    return source === id ? subject : subject.map(({ name, text }) => ({ name, text }));
+  }
+
   /** Où en est un étudiant dans chacun de ses exercices vérifiés de la séance libre. */
   #results(student) {
     const tried = new Map(this.#all("SELECT * FROM results WHERE student = ?", student).map((r) => [r.exercise, r]));
@@ -774,7 +822,7 @@ export class Room extends DurableObject {
     if (!(await this.#isTeacher(token))) return null;
     const all = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => ({ ...s, run: this.#run(s.id) }));
     const graded = all.some((s) => s.run.graded);
-    const students = all.filter((s) => Boolean(s.run.graded) === graded).map(({ run, ...s }) => {
+    const students = all.filter((s) => Boolean(s.run.graded) === graded && !this.#pairs().has(s.id)).map(({ run, ...s }) => {
       const typed = this.#typed(s.id, run.run);
       return { ...s, commands: this.#log.commands(s.id, run.run).filter((c) => !typed.includes(c.cmd.trim())).map(({ ts, cmd, code }) => ({ ts, cmd, code })) };
     });
@@ -798,7 +846,7 @@ export class Room extends DurableObject {
         ...s,
         submitted: run.graded ? run.submitted : null,
         alerts: this.#countAlerts(s.id, run.run),
-        checked: run.checked,
+        checked: this.#run(this.#source(s.id)).checked,
         levels: given ? JSON.parse(given.levels) : {},
         comment: given?.comment ?? "",
         stale: Boolean(given) && given.run !== run.run, // machine remise à neuf depuis la note
@@ -857,7 +905,7 @@ export class Room extends DurableObject {
   /** Résultat de la relecture faite par l'enseignant, gardé avec le travail vérifié. */
   async saveCheck(token, student, run, result) {
     if (!(await this.#isTeacher(token))) return false;
-    this.sql.exec("UPDATE runs SET checked = ? WHERE student = ? AND run = ?", result, student, run);
+    this.sql.exec("UPDATE runs SET checked = ? WHERE student = ? AND run = ?", result, this.#source(student), run);
     return true;
   }
 
@@ -889,8 +937,9 @@ export class Room extends DurableObject {
     this.sql.exec("INSERT INTO works VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data", ...work);
   }
 
-  async work(token, student, kind) {
+  async work(token, id, kind) {
     if (!(await this.#isTeacher(token))) return { status: 403 };
+    const student = this.#source(id);
     const run = this.#run(student);
     const found = run && this.#one("SELECT data FROM works WHERE student = ? AND run = ? AND kind = ?", student, run.run, kind);
     return found ?? { status: 404 };
@@ -900,7 +949,7 @@ export class Room extends DurableObject {
   async begin(token, id) {
     if (id !== null && !(await this.#isTeacher(token))) return { status: 403 };
     const digest = await hashToken(token);
-    const student = id ?? (this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest)?.id);
+    const student = id !== null ? this.#source(id) : (this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest)?.id);
     const run = student && this.#run(student);
     return (run && this.#one("SELECT data FROM works WHERE student = ? AND run = ? AND kind = 'start'", student, run.run)) || { status: 404 };
   }
@@ -944,6 +993,85 @@ export class Room extends DurableObject {
       Date.now(),
       graded,
     );
+    this.#guests = null;
+  }
+
+  // ------------------------------------------------------------- binômes
+  /** Binômes actifs. Un TP noté est individuel : dès qu'une des deux machines est celle d'une épreuve, chacun a la sienne. */
+  #pairs() {
+    this.#guests ??= new Map(this.#room().graded ? [] : this.#all("SELECT id, pair FROM students WHERE pair IS NOT NULL")
+      .filter(({ id, pair }) => !this.#run(id).graded && !this.#run(pair).graded).map(({ id, pair }) => [id, pair]));
+    return this.#guests;
+  }
+
+  /** Étudiant dont la machine sert à celui-ci : lui-même, sauf s'il est invité dans un binôme. */
+  #source(id) {
+    return this.#pairs().get(id) ?? id;
+  }
+
+  /** Invité qui travaille sur la machine de cet étudiant. */
+  #guest(host) {
+    return [...this.#pairs()].find(([, owner]) => owner === host)?.[0] ?? null;
+  }
+
+  /** L'autre étudiant du binôme, ou null. */
+  #mate(id) {
+    return this.#pairs().get(id) ?? this.#guest(id);
+  }
+
+  #nameOf(id) {
+    return id ? this.#one("SELECT name FROM students WHERE id = ?", id).name : null;
+  }
+
+  /** `guest` rejoint la machine de `host`, ou retrouve la sienne si `host` est null. */
+  #setPair(guest, host) {
+    const { graded, model } = this.#room();
+    if (graded || model) return;
+    if (host && (host === guest || this.#mate(guest) || this.#mate(host) || this.#run(guest).graded || this.#run(host).graded)) return;
+    const before = this.#mate(guest);
+    if (host) this.sql.exec("UPDATE students SET pair = NULL WHERE id = ? OR pair = ?", host, host); // un ancien binôme inactif
+    this.sql.exec("UPDATE students SET pair = ? WHERE id = ?", host, guest);
+    this.#guests = null;
+    for (const id of [host ?? before, guest]) if (id) this.#rejoin(id);
+    this.#toTeachers(this.#roster());
+  }
+
+  /** Redonne à la page de l'étudiant la machine qu'elle doit montrer. */
+  #rejoin(id) {
+    this.#guests = null;
+    for (const ws of this.ctx.getWebSockets(`s${id}`)) if (ws.deserializeAttachment()?.role === "student") this.#hello(ws, id);
+  }
+
+  /** L'invité est là ou non : la page qui fait tourner la machine envoie alors son écran, et l'autre sait s'il doit attendre. */
+  #tellMate(id) {
+    const mate = this.#mate(id);
+    if (!mate) return;
+    if (this.#pairs().has(id)) this.#toStudent(mate, { t: "pair", pair: this.#pairState(mate) });
+    else this.#toStudent(mate, { t: "host", online: this.#online(id) });
+  }
+
+  #pairState(host) {
+    const guest = this.#guest(host);
+    return guest && { name: this.#nameOf(guest), online: this.#online(guest), seen: this.#followed(host) };
+  }
+
+  /** Quelqu'un regarde-t-il cet écran ? */
+  #followed(id) {
+    const guest = this.#guest(id);
+    return this.#watchers() || Boolean(guest && this.#online(guest));
+  }
+
+  #hostHello(ws, id, host) {
+    const { title, scene, until } = this.#room();
+    const { name, matricule, hand, reason, code } = this.#one("SELECT name, matricule, hand, reason, code FROM students WHERE id = ?", id);
+    this.#send(ws, {
+      t: "guest", title, scene, name, matricule, code, hand, reason: JSON.parse(reason), host: this.#nameOf(host), online: this.#online(host),
+      ends: until, now: Date.now(), feedback: this.#feedback(id), messages: this.#recent(id), courses: this.#courses(), subject: this.#given(id), seb: this.#seb(id),
+    });
+  }
+
+  #recent(id) {
+    return this.#all("SELECT id, ts, text, student IS NOT NULL AS own, reply, replied FROM messages WHERE student IS NULL OR student = ? ORDER BY id DESC LIMIT 5", id).reverse();
   }
 
   // ------------------------------------------------------------------ WebSocket
@@ -968,7 +1096,7 @@ export class Room extends DurableObject {
       const digest = token ? await hashToken(token) : "";
       const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
       if (!student) return stop("non inscrit");
-      who = { role, id: student.id, came: Date.now() };
+      who = { role, id: student.id, came: Date.now(), page: { origin: new URL(request.url).origin, room: new URL(request.url).pathname.split("/")[3] } };
       // Un seul terminal par étudiant : la dernière page ouverte remplace la précédente.
       for (const old of this.ctx.getWebSockets(`s${student.id}`)) {
         this.#leave(old.deserializeAttachment());
@@ -987,6 +1115,7 @@ export class Room extends DurableObject {
       for (const s of this.ctx.getWebSockets("student")) this.#send(s, { t: "sync", on: true });
     } else {
       this.#hello(server, who.id);
+      this.#tellMate(who.id);
       this.#toTeachers(this.#roster());
     }
     return new Response(null, { status: 101, webSocket: client });
@@ -1052,6 +1181,57 @@ export class Room extends DurableObject {
     this.#send(ws, { t: "closed", title, scene, starts, until, next: this.#later()[0]?.[0] ?? null, now: Date.now(), feedback: this.#feedback(id), ...this.#one("SELECT name, code FROM students WHERE id = ?", id) });
   }
 
+  // ------------------------------------------------------------- Safe Exam Browser
+  #sebKeys() {
+    return JSON.parse(this.#room().seb ?? "[]");
+  }
+
+  /** Où en est l'étudiant : null si rien n'est demandé, sinon "ok", "libre" (autorisé sans) ou "absent". */
+  #seb(id) {
+    if (!this.#room().seb) return null;
+    if (this.#one("SELECT free FROM students WHERE id = ?", id)?.free) return "libre";
+    return this.#present(id)?.seb ? "ok" : "absent";
+  }
+
+  /** Pendant un TP noté, ni machine, ni sujet, ni cours tant que Safe Exam Browser n'est pas reconnu. */
+  #barred(id) {
+    return Boolean(this.#room().graded) && this.#seb(id) === "absent";
+  }
+
+  #bar(ws, id, refused = false) {
+    const { title, scene } = this.#room();
+    this.#send(ws, { t: "barred", refused, title, scene, name: this.#one("SELECT name FROM students WHERE id = ?", id).name, ends: this.#limit(id), now: Date.now() });
+  }
+
+  async #prove(ws, id, data) {
+    const who = ws.deserializeAttachment();
+    const keys = this.#sebKeys();
+    if (who.seb || !keys.length) return;
+    const good = await proves(data, { ...who.page, keys });
+    const now = ws.deserializeAttachment(); // la page a pu être fermée ou remplacée pendant le calcul
+    if (now?.role !== "student" || this.#closed()) return;
+    if (good) ws.serializeAttachment({ ...now, seb: true });
+    if (this.#room().graded && this.#seb(id) !== "libre") {
+      if (good) this.#hello(ws, id);
+      else this.#bar(ws, id, true);
+    } else this.#send(ws, { t: "seb", state: this.#seb(id), refused: !good });
+    if (good) this.#toTeachers(this.#roster());
+  }
+
+  /** Clés exigées pour les TP notés de cette séance. Une liste vide rouvre l'accès à tous. */
+  #setSeb(text) {
+    const keys = cleanKeys(text);
+    if (!keys || this.#room().model) return;
+    this.sql.exec("UPDATE room SET seb = ?", keys.length ? JSON.stringify(keys) : null);
+    for (const ws of this.ctx.getWebSockets("student")) {
+      const who = ws.deserializeAttachment();
+      if (who?.role !== "student") continue;
+      ws.serializeAttachment({ ...who, seb: undefined }); // la preuve portait sur les anciennes clés
+      if (!who.closed) this.#hello(ws, who.id);
+    }
+    this.#toTeachers(this.#roster());
+  }
+
   #hello(ws, id) {
     if (this.#closed()) return this.#suspend(ws, id);
     const who = ws.deserializeAttachment();
@@ -1060,6 +1240,9 @@ export class Room extends DurableObject {
       this.#arrive(who);
       ws.serializeAttachment(who);
     }
+    if (this.#barred(id)) return this.#bar(ws, id);
+    const host = this.#source(id);
+    if (host !== id) return this.#hostHello(ws, id, host);
     this.#write(); // la page efface sa copie de ce que `next` annonce
     const run = this.#run(id);
     const { title, ask, scene } = this.#room();
@@ -1085,13 +1268,15 @@ export class Room extends DurableObject {
       events: this.#log.events(id, run.run),
       commands: this.#log.next("cmds", id, run.run),
       control: this.#controlled(id),
-      seen: this.#watchers(),
+      seen: this.#followed(id),
+      pair: this.#pairState(id),
       hand,
       reason: JSON.parse(reason),
       feedback: this.#feedback(id),
-      messages: this.#all("SELECT id, ts, text, student IS NOT NULL AS own, reply, replied FROM messages WHERE student IS NULL OR student = ? ORDER BY id DESC LIMIT 5", id).reverse(),
+      messages: this.#recent(id),
       courses: this.#courses(),
       subject: this.#handOut(id),
+      seb: this.#seb(id),
     });
   }
 
@@ -1101,7 +1286,11 @@ export class Room extends DurableObject {
 
   /** Sans enseignant devant la page, les écrans ne partent plus : chaque envoi entame le quota. */
   #audience() {
-    if (!this.#watchers()) for (const s of this.ctx.getWebSockets("student")) this.#send(s, { t: "sync", on: false });
+    if (this.#watchers()) return;
+    for (const s of this.ctx.getWebSockets("student")) {
+      const { role, id } = s.deserializeAttachment() ?? {};
+      if (role === "student" && !this.#followed(id)) this.#send(s, { t: "sync", on: false });
+    }
   }
 
   #controlled(id) {
@@ -1146,22 +1335,27 @@ export class Room extends DurableObject {
     const students = this.#all("SELECT id, name, matricule, hand, reason, code, extra FROM students ORDER BY name COLLATE NOCASE").map((s) => {
       const came = this.#came(s.id);
       const run = this.#run(s.id);
+      const source = this.#source(s.id);
+      const shared = source === s.id ? run : this.#run(source);
       return {
         ...s,
-        ...this.#progress(s.id, run, came),
+        ...this.#progress(source, shared, came),
+        pair: this.#mate(s.id),
+        guest: source !== s.id, // travaille sur la machine de l'autre
         reason: JSON.parse(s.reason),
         listed: !list || isListed(s),
         online: Boolean(came),
         unread: unread.has(s.id),
         asked: this.#asked(s.id, s.hand),
-        exercises: this.#results(s.id),
+        exercises: this.#results(source),
         away: this.#present(s.id)?.away?.since ?? null,
-        run: run.run,
+        run: shared.run,
         graded: Boolean(run.graded),
         submitted: run.submitted,
         quiz: run.quiz ? (({ ends, sent }) => ({ ends, sent }))(JSON.parse(run.quiz)) : null,
         closing: Boolean(run.closing),
         ends: run.graded ? this.#endOf(s.id) : null,
+        seb: this.#seb(s.id),
         alerts: this.#all(
           // Les alertes d'abord : beaucoup de navigation ne doit pas en cacher une.
           "SELECT * FROM (SELECT id, ts, kind, detail, soft FROM alerts WHERE student = ? AND run = ? ORDER BY soft IS NULL DESC, id DESC LIMIT 100) ORDER BY id DESC",
@@ -1170,7 +1364,7 @@ export class Room extends DurableObject {
         ),
       };
     });
-    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, starts: room.starts, until: room.until, later: this.#later(), scene: room.scene, closed: isClosed(room, Date.now()), now: Date.now(), absent: list && absent.length, students };
+    return { t: "roster", title: room.title, graded: Boolean(room.graded), began: room.began, ends: room.ends, starts: room.starts, until: room.until, later: this.#later(), scene: room.scene, closed: isClosed(room, Date.now()), now: Date.now(), absent: list && absent.length, seb: this.#sebKeys(), students };
   }
 
   #send(ws, message) {
@@ -1229,6 +1423,7 @@ export class Room extends DurableObject {
     if (who?.role === "student") {
       this.#write(); // sa page est peut-être fermée : elle n'en a plus de copie
       this.#leave(who);
+      this.#tellMate(who.id);
       const run = this.#run(who.id);
       if (run.graded && !run.submitted) this.#alert(who.id, run.run, "déconnexion", "page fermée ou réseau coupé");
       this.#toTeachers(this.#roster());
@@ -1243,7 +1438,9 @@ export class Room extends DurableObject {
   /** Écran : relayé aux enseignants, jamais enregistré (la relecture le reconstitue). */
   #screen(id, bytes) {
     const teachers = this.ctx.getWebSockets("teacher");
-    if (teachers.length === 0) return;
+    const guest = this.#pairs().size ? this.#guest(id) : null;
+    if ((teachers.length === 0 && !guest) || this.#pairs().has(id) || this.#barred(id)) return;
+    if (guest) for (const ws of this.ctx.getWebSockets(`s${guest}`)) if (ws.readyState === WebSocket.OPEN) ws.send(bytes);
     const frame = new Uint8Array(bytes.byteLength + 4);
     new DataView(frame.buffer).setUint32(0, id);
     frame.set(new Uint8Array(bytes), 4);
@@ -1363,14 +1560,22 @@ export class Room extends DurableObject {
     if (data.t === "why") return this.#why(id, data);
     if (data.t === "away") return this.#away(ws, id, data.run, data.on); // le retour compte même après la remise
     if (data.t === "reply") return this.#reply(ws, id, data); // la règle dépend du message, pas de la machine
-    if (data.t === "answers") return this.#answers(ws, id, data);
+    if (data.t === "answers" && !this.#barred(id)) return this.#answers(ws, id, data);
+    if (data.t === "seb") return this.#prove(ws, id, data);
+    if (data.t === "mate") return this.#mateKeys(id, data.data);
     const run = this.#open(id, data.run);
-    if (!run) return;
+    if (!run || this.#barred(id)) return;
     if (data.t === "keys") this.#keys(ws, id, run, data);
     else if (data.t === "cmds") this.#commands(ws, id, run, data);
     else if (data.t === "submit") this.#submit(ws, id, run, data);
     else if (data.t === "course") this.#reading(id, run, data);
     else if (data.t === "check") this.#checked(id, run, data);
+  }
+
+  /** Frappe de l'invité, confiée à la page qui fait tourner la machine. Une ligne par touche userait le quota : rien n'est écrit ici. */
+  #mateKeys(id, text) {
+    const host = this.#pairs().get(id);
+    if (host && typeof text === "string" && text && text.length <= 20_000) this.#toStudent(host, { t: "mate", run: this.#run(host).run, data: text });
   }
 
   #keys(ws, id, run, { seq, events, now: urgent }) {
@@ -1382,7 +1587,7 @@ export class Room extends DurableObject {
     const stored = [];
     for (const e of events) {
       if (e[4] !== null) {
-        stored.push(e);
+        stored.push(e[5] === MATE && run.graded ? e.slice(0, 5) : e); // un TP noté est individuel
         continue;
       }
       // Frappe de l'enseignant : le texte vient du relais, pas de l'étudiant.
@@ -1445,7 +1650,9 @@ export class Room extends DurableObject {
   }
 
   #fromTeacher(ws, who, data) {
-    const student = Number.isInteger(data.s) ? this.#one("SELECT id FROM students WHERE id = ?", data.s)?.id : null;
+    const asked = Number.isInteger(data.s) ? this.#one("SELECT id FROM students WHERE id = ?", data.s)?.id : null;
+    // L'écran et la machine d'un binôme sont ceux d'un seul des deux.
+    const student = asked && ["watch", "control", "key", "reset"].includes(data.t) ? this.#source(asked) : asked;
     switch (data.t) {
       case "watch": // affichage plus fluide pour l'étudiant observé
         if (who.watch) this.#toStudent(who.watch, { t: "watch", on: false });
@@ -1510,6 +1717,17 @@ export class Room extends DurableObject {
         this.#toTeachers(this.#roster());
         break;
       }
+      case "seb":
+        if (typeof data.keys === "string") this.#setSeb(data.keys);
+        break;
+      case "free": { // une panne, ou un ordinateur sous Linux : l'enseignant décide, étudiant par étudiant
+        if (!student) return;
+        const barred = this.#barred(student);
+        this.sql.exec("UPDATE students SET free = ? WHERE id = ?", data.on === true ? 1 : null, student);
+        if (barred !== this.#barred(student)) for (const s of this.ctx.getWebSockets(`s${student}`)) if (s.deserializeAttachment()?.role === "student") this.#hello(s, student);
+        this.#toTeachers(this.#roster());
+        break;
+      }
       case "lower":
         if (student) this.#hand(student, false);
         break;
@@ -1530,14 +1748,19 @@ export class Room extends DurableObject {
         break;
       case "collect": // pendant un TP noté, rien ne part avant la remise
         for (const { id } of this.#all("SELECT id FROM students"))
-          if (!this.#run(id).graded) this.#toStudent(id, { t: "collect", run: this.#run(id).run });
+          if (!this.#run(id).graded && !this.#pairs().has(id)) this.#toStudent(id, { t: "collect", run: this.#run(id).run });
         break;
       case "reset":
         if (!student) return;
         this.#newRun(student);
-        for (const s of this.ctx.getWebSockets(`s${student}`)) this.#hello(s, student);
+        for (const id of [student, this.#mate(student)]) if (id) this.#rejoin(id);
         this.#toTeachers(this.#roster());
         break;
+      case "pair": {
+        const host = Number.isInteger(data.with) ? this.#one("SELECT id FROM students WHERE id = ?", data.with)?.id : null;
+        if (student && (host || data.with === null)) this.#setPair(host ? student : this.#pairs().has(student) ? student : this.#guest(student) ?? student, host);
+        break;
+      }
       default:
     }
   }
@@ -1551,7 +1774,9 @@ export class Room extends DurableObject {
     if (this.#room().model) return;
     if (Boolean(this.#room().graded) === on) return;
     const now = Date.now();
+    const held = new Set(on ? [] : this.#all("SELECT id FROM students").filter(({ id }) => this.#online(id) && this.#barred(id)).map(({ id }) => id));
     this.sql.exec("UPDATE room SET graded = ?, began = ?", Number(on), on ? now : null);
+    this.#guests = null;
     if (on) this.sql.exec("UPDATE room SET ask = ?", Number(ask)); // gardé à la fin : les remises arrivent juste après
     else this.#cover(now);
     this.#setEnd(on && minutes ? now + minutes * 60_000 : null);
@@ -1562,6 +1787,9 @@ export class Room extends DurableObject {
       } else {
         const run = this.#run(id);
         if (run.graded && !run.submitted && !run.closing) this.#finish(id, run.run);
+        // Retenu par Safe Exam Browser sans avoir rien tapé : il retrouve la séance libre. Sinon, son travail est remis.
+        if (held.has(id) && !run.next) this.#newRun(id);
+        if (held.has(id)) for (const s of this.ctx.getWebSockets(`s${id}`)) this.#hello(s, id);
       }
     }
     this.#sendCourses();

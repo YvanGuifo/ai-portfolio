@@ -142,7 +142,7 @@ try {
   await booted(bob);
   await prof.goto(`${BASE}/teacher?c=${next}`);
   await prof.locator(".card").waitFor();
-  assert.equal(await prof.locator(".extra select").inputValue(), "60");
+  assert.equal(await prof.locator(".extra", { hasText: "Durée de l'épreuve" }).locator("select").inputValue(), "60");
   step("séance suivante : le réglage suit l'étudiant");
 
   assert.deepEqual(errors, []);

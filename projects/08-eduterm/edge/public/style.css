@@ -202,7 +202,7 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 #empty { padding: 3rem 0; }
 #empty h2 { font-size: 2.4rem; margin-bottom: .5rem; }
 #model-note { margin-bottom: 1.25rem; }
-#model-note p, #models > p { margin-top: .4rem; }
+#model-note p, #models > p, #catalog > p { margin-top: .4rem; }
 #say form > * + * { margin-top: 1rem; }
 
 .solved { margin-bottom: 2rem; }
@@ -318,7 +318,9 @@ th { border-bottom: 2px solid var(--ink); font-weight: 600; }
 #current ul { border: 0; }
 #current .dim { color: inherit; }
 #current h3 { font: 400 2.2rem/1.15 var(--display); }
-#models .session { grid-template-columns: minmax(0, 1fr) auto; }
+#models .session, #catalog .session { grid-template-columns: minmax(0, 1fr) auto; }
+#catalog .text { margin-top: .4rem; }
+#publish p, #seb p { margin-block: .6rem; }
 #s-list { display: grid; gap: .5rem; margin: 1rem 0; padding: 0; list-style: none; }
 #s-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 #share .error:not(:empty), #s-state:not(:empty) { margin-top: .75rem; }
@@ -384,6 +386,7 @@ dialog::backdrop { background: var(--shade); }
 #player [data-kind="alerte"] { --mark: var(--amber); }
 #player [data-kind="échec"] { --mark: var(--bad); }
 #player [data-kind="enseignant"] { --mark: var(--blue); }
+#player [data-kind="binôme"] { --mark: var(--ok); }
 #player [data-kind="pause"] { --mark: repeating-linear-gradient(135deg, var(--dim) 0 3px, var(--page) 3px 9px); }
 .legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; padding: 0; list-style: none; font-size: .95rem; }
 .legend li::before { content: ""; display: inline-block; width: .8rem; height: .8rem; margin-right: .45rem; background: var(--mark); }
@@ -482,8 +485,8 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   .list-view .line > :is(.last, .activity, .actions) { grid-column: 1 / -1; }
   .session { grid-template-columns: 5.5rem minmax(0, 1fr); }
   .session > .actions { grid-column: 2; justify-content: flex-start; max-width: none; }
-  #models .session { grid-template-columns: minmax(0, 1fr); }
-  #models .session > .actions { grid-column: 1; }
+  #models .session, #catalog .session { grid-template-columns: minmax(0, 1fr); }
+  :is(#models, #catalog) .session > .actions { grid-column: 1; }
   .others[open] { text-align: left; }
   .session .others .actions { justify-content: flex-start; }
 }

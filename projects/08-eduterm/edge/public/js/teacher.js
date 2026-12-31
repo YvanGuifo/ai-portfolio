@@ -7,6 +7,7 @@ import { setupCopies } from "./copies.js";
 import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { setupPlayer } from "./player.js";
+import { MAX_KEYS, cleanKeys } from "./seb.js";
 import { setupSubjects } from "./subjects.js";
 import { classProgress } from "./subject.js";
 import { $, connect, countdown, el, post, quizView, setScene, showState, subjectView, terminal } from "./ui.js";
@@ -43,6 +44,8 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
     else if (message.t === "roster") roster(message);
     else if (message.t === "cmd") {
       command(message);
+      const guest = guestOf(cards.get(message.s));
+      if (guest) command({ ...message, s: guest.id });
       active(message, true);
     } else if (message.t === "active") active(message);
     else if (message.t === "hand") hand(message);
@@ -57,9 +60,10 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
   },
   onBinary(frame) {
     const card = cards.get(new DataView(frame.buffer).getUint32(0));
-    if (!card) return;
-    if (frame[4] === 1) card.term.reset();
-    card.term.write(frame.subarray(5));
+    for (const { term } of [card, guestOf(card)].filter(Boolean)) {
+      if (frame[4] === 1) term.reset();
+      term.write(frame.subarray(5));
+    }
   },
 });
 
@@ -74,6 +78,12 @@ function access(message) {
     a.hidden = a.dataset.next === "date" ? !closed || !mine || model : a.dataset.next === "reutiliser" ? false : a.dataset.next === "suite" ? model : !mine || (model && a.dataset.next === "effacement");
   }
 }
+
+/** « de Bob », « d'Alice ». */
+const of = (name) => `${/^[aeiouyàâäéèêëîïôöùûü]/i.test(name) ? "d'" : "de "}${name}`;
+
+/** En binôme, l'écran et les commandes d'une machine sont ceux des deux étudiants. */
+const guestOf = (card) => (card?.pair && !card.guest ? cards.get(card.pair) : null);
 
 const time = (ts) => new Date(ts).toLocaleTimeString("fr-FR");
 const hour = (ts) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -178,6 +188,35 @@ function hours(message) {
 $("begin").addEventListener("click", () => link.send({ t: "begin" }));
 $("prolong").addEventListener("click", () => link.send({ t: "prolong", minutes: Number($("longer").value) }));
 
+// --------------------------------------------------------- Safe Exam Browser
+let seb = []; // clés exigées
+function sebState({ seb: keys, students }) {
+  seb = keys;
+  $("to-seb").textContent = seb.length ? "Safe Exam Browser (exigé)" : "Safe Exam Browser";
+  const online = students.filter((s) => s.online);
+  const missing = online.filter((s) => s.seb === "absent").length;
+  setText($("seb-state"), !seb.length ? "" : `Safe Exam Browser est exigé en TP noté. ${online.length ? missing ? `${missing} étudiant${missing > 1 ? "s" : ""} en ligne sur ${online.length} ${missing > 1 ? "ne l'utilisent" : "ne l'utilise"} pas encore.` : "Tous les étudiants en ligne sont reconnus ou autorisés." : ""}`);
+}
+const sebForm = $("seb").querySelector("form");
+$("to-seb").addEventListener("click", () => {
+  sebForm.keys.value = seb.join("\n");
+  sebForm.querySelector(".error").textContent = "";
+  $("b-link").textContent = `${location.origin}/?c=${room}`;
+  $("seb").showModal();
+});
+$("b-cancel").addEventListener("click", () => $("seb").close());
+sebForm.keys.addEventListener("input", () => (sebForm.querySelector(".error").textContent = ""));
+sebForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const problem = sebForm.querySelector(".error");
+  const keys = cleanKeys(sebForm.keys.value);
+  problem.textContent = keys ? "" : `Une Config Key a 64 caractères, chiffres et lettres de a à f, et il y en a ${MAX_KEYS} au plus. Vérifie ce que tu as collé.`;
+  if (!keys) return;
+  if (graded && keys.length && !confirm("Un TP noté est en cours : il se fermera chez tous les étudiants dont Safe Exam Browser n'est pas reconnu avec ces clés. Continuer ?")) return;
+  if (link.send({ t: "seb", keys: keys.join(" ") })) $("seb").close();
+  else problem.textContent = "Connexion coupée : réessaie dans un instant.";
+});
+
 let shift = 0; // écart entre l'horloge du relais et celle de cet ordinateur
 function roster(message) {
   shift = message.now - Date.now();
@@ -186,12 +225,13 @@ function roster(message) {
   setScene(message.scene);
   exam(message);
   hours(message);
+  sebState(message);
   $("empty").hidden = message.students.length > 0 || model;
   $("model-note").hidden = !model;
   // Les cours se préparent avant l'arrivée des étudiants ; le reste attend le premier.
   for (const id of ["say-all", "export"]) $(id).hidden = !message.students.length;
   $("presence").hidden = !message.students.length && !message.absent;
-  $("class-manage").hidden = $("to-graded").hidden = model;
+  $("class-manage").hidden = $("to-graded").hidden = $("to-seb").hidden = model;
   $("to-ask").hidden = model || graded;
   $("to-time").hidden = $("to-review").hidden = $("compare").hidden = !message.students.length;
   document.querySelector(".choice").hidden = $("grid").querySelector(".head").hidden = !message.students.length;
@@ -208,9 +248,14 @@ function roster(message) {
       card.shown.textContent = "";
       if (opened === card) history(card);
     }
+    Object.assign(card, { pair: student.pair, guest: student.guest });
     const { online, submitted, hand, unread, asked, reason, last, done, fails, blocks, exercises } = student;
     Object.assign(card, { online, submitted, hand, unread, asked, reason, last, done, fails, blocks, exercises });
     card.outside.hidden = student.listed;
+    card.noSeb.hidden = !student.online || student.seb !== "absent";
+    card.free.hidden = !message.seb.length || student.seb === "ok";
+    card.free.dataset.on = student.seb === "libre" ? "" : "1";
+    card.free.textContent = student.seb === "libre" ? "Exiger à nouveau SEB" : "Autoriser sans SEB";
     card.graded = student.graded;
     card.extra = student.extra;
     card.working = student.graded && !student.submitted && !student.closing;
@@ -229,9 +274,32 @@ function roster(message) {
   }
   $("n-online").textContent = `${message.students.filter((s) => s.online).length} / ${message.students.length}`;
   $("n-done").textContent = message.students.filter((s) => s.submitted).length;
+  for (const card of cards.values()) pairing(card);
   countAlerts();
   look();
   solved();
+}
+
+/** Réglage du binôme d'un étudiant : qui rejoint sa machine. */
+function pairing(card) {
+  const mate = cards.get(card.pair);
+  card.mate.hidden = !mate;
+  setText(card.mate, mate ? `binôme avec ${mate.name}` : "");
+  card.duo.hidden = graded || card.graded;
+  card.duoChoice.hidden = card.duoJoin.hidden = Boolean(mate);
+  card.duoSplit.hidden = !mate;
+  setText(card.duoNote, mate
+    ? `${card.guest ? `${card.name} travaille sur la machine ${of(mate.name)}` : `${mate.name} travaille sur la machine ${of(card.name)}`}. Le travail et le sujet sont communs, chacun garde sa note. Un TP noté reste individuel.`
+    : `Les deux verront le même écran et taperont dans la machine ${of(card.name)}. La machine de l'autre est gardée à part. En séance libre seulement : un TP noté reste individuel.`);
+  if (mate || !card.duo.open) return; // la liste se remplit à l'ouverture : 80 cartes de 80 noms, sinon
+  const free = [...cards.values()].filter((c) => c !== card && !c.pair && !c.graded);
+  card.duoJoin.disabled = !free.length;
+  const key = free.map((c) => c.id).join();
+  if (card.duoChoice.dataset.key === key) return; // ne pas refermer une liste ouverte
+  card.duoChoice.dataset.key = key;
+  const before = card.duoChoice.firstElementChild.value;
+  card.duoChoice.firstElementChild.replaceChildren(...free.map((c) => el("option", { value: c.id, textContent: identity(c) })));
+  if (free.some((c) => String(c.id) === before)) card.duoChoice.firstElementChild.value = before;
 }
 
 // ------------------------------------------------------------ appels et progression
@@ -262,7 +330,7 @@ function look() {
   const now = Date.now() + shift;
   const rows = [];
   for (const card of cards.values()) {
-    const why = attention(card, now);
+    const why = card.guest ? "" : attention(card, now); // la machine est celle de l'autre
     card.raised.hidden = card.lower.hidden = !card.hand;
     card.answer.hidden = card.seen.hidden = !card.unread;
     if (card.asked && document.activeElement === card.ask) card.go.focus(); // le bouton disparaît : garder le clavier dans la file
@@ -294,8 +362,9 @@ function look() {
 
 /** Commandes sur lesquelles plusieurs étudiants échouent, sans aucun nom : de quoi faire un point avec toute la classe. */
 function blocked(now) {
-  const list = commonBlocks([...cards.values()], now);
-  const total = [...cards.values()].filter((card) => card.online && !card.submitted).length;
+  const machines = [...cards.values()].filter((card) => !card.guest);
+  const list = commonBlocks(machines, now);
+  const total = machines.filter((card) => card.online && !card.submitted).length;
   const texts = list.map(({ name, count, missing }) => [name, count, ` étudiants sur ${total} échouent sur `, missing ? " (commande introuvable)" : ""]);
   const key = JSON.stringify(texts);
   if (blocked.last === key) return;
@@ -320,7 +389,7 @@ function squares(card) {
 function checked({ s, result }) {
   const card = cards.get(s);
   if (!card) return;
-  card.exercises = card.exercises.map((e) => (e.id === result.id ? result : e));
+  for (const c of [card, guestOf(card)].filter(Boolean)) c.exercises = c.exercises.map((e) => (e.id === result.id ? result : e));
   look();
   solved();
 }
@@ -435,8 +504,16 @@ function createCard({ id, name, matricule, code }) {
     time: el("select", {}, ...EXTRA_TIME.map(([value, textContent]) => el("option", { value, textContent }))),
     outside: el("span", { className: "badge bad", textContent: "hors liste", hidden: true }),
     timeNote: el("span", { className: "dim" }),
+    noSeb: el("span", { className: "badge warn", textContent: "hors SEB", title: "Safe Exam Browser n'est pas reconnu", hidden: true }),
+    free: el("button", { hidden: true }),
+    mate: el("span", { className: "badge", hidden: true }),
+    duoChoice: el("label", {}, el("select", { ariaLabel: `Étudiant qui rejoint la machine ${of(name)}` })),
+    duoJoin: el("button", { textContent: "Mettre en binôme" }),
+    duoSplit: el("button", { textContent: "Séparer le binôme", hidden: true }),
+    duoNote: el("p", { className: "dim" }),
   };
   card.duration = el("details", { className: "resume extra" }, el("summary", { textContent: "Durée de l'épreuve" }), el("label", {}, "Temps majoré en TP noté", card.time), card.timeNote);
+  card.duo = el("details", { className: "resume extra" }, el("summary", { textContent: "Travail en binôme" }), card.duoNote, card.duoChoice, card.duoJoin, card.duoSplit);
   card.mail = el("section", { className: "mail", hidden: true, ariaLabel: `Messages avec ${name}` }, el("h3", { textContent: "Messages" }), card.mailList, card.seen);
   card.node = el(
     "section",
@@ -444,7 +521,7 @@ function createCard({ id, name, matricule, code }) {
     el(
       "div",
       { className: "line" },
-      el("div", { className: "names" }, el("strong", { textContent: name }), number(matricule), card.outside, card.raised, card.answer, card.out, card.state, card.badge),
+      el("div", { className: "names" }, el("strong", { textContent: name }), number(matricule), card.outside, card.noSeb, card.mate, card.raised, card.answer, card.out, card.state, card.badge),
       card.squares,
       card.shown,
       card.progress,
@@ -457,7 +534,8 @@ function createCard({ id, name, matricule, code }) {
       card.motive,
       card.mail,
       el("div", { className: "window" }, card.screen),
-      el("div", { className: "actions" }, card.control, card.write, card.verify, card.grade, card.save, card.reset, card.remove),
+      el("div", { className: "actions" }, card.control, card.write, card.verify, card.grade, card.save, card.free, card.reset, card.remove),
+      card.duo,
       card.duration,
       el(
         "div",
@@ -490,8 +568,19 @@ function createCard({ id, name, matricule, code }) {
   card.grade.addEventListener("click", () => review(card));
   card.save.addEventListener("click", () => exportAll([card]));
   card.reset.addEventListener("click", () => {
-    if (confirm(`Redonner une machine neuve à ${name} ? Ses fichiers actuels seront perdus.`))
+    if (confirm(`Redonner une machine neuve à ${name}${card.pair ? " et à son binôme" : ""} ? Les fichiers actuels seront perdus.`))
       link.send({ t: "reset", s: id });
+  });
+  card.duo.addEventListener("toggle", () => pairing(card));
+  card.duoJoin.addEventListener("click", () => link.send({ t: "pair", s: Number(card.duoChoice.firstElementChild.value), with: id }));
+  card.duoSplit.addEventListener("click", () => {
+    const [owner, other] = card.guest ? [cards.get(card.pair), card] : [card, cards.get(card.pair)];
+    if (confirm(`Séparer le binôme ? Le travail fait ensemble reste sur la machine ${of(owner.name)}. ${other.name} retrouve la sienne, telle qu'elle était avant.`)) link.send({ t: "pair", s: id, with: null });
+  });
+  card.free.addEventListener("click", () => {
+    const on = Boolean(card.free.dataset.on);
+    if (!on && card.working && !confirm(`${name} compose en ce moment : son TP noté se fermera aussitôt si Safe Exam Browser n'est pas reconnu. Continuer ?`)) return;
+    link.send({ t: "free", s: id, on });
   });
   card.time.addEventListener("change", () => {
     const extra = Number(card.time.value);
