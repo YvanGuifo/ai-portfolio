@@ -22,7 +22,11 @@
 <label id="as-model" class="tick"><input name="model" type="checkbox">Garder comme modèle, sans date ni étudiants</label>
 <div class="pair"><label id="edit-start">Début<input name="starts" type="datetime-local" required></label><label>Durée, en minutes<input name="minutes" type="number" min="1" max="480" step="1" inputmode="numeric" required></label></div>
 <p id="edit-end" class="dim" role="status"></p>
-<label id="edit-keep">Effacer automatiquement la séance<select name="keep"><option value="">Jamais</option><option value="30">30 jours après la fin</option><option value="90">90 jours après la fin</option><option value="180">180 jours après la fin</option><option value="365">365 jours après la fin</option></select></label>
+<fieldset id="dates"><legend>Autres dates, facultatif</legend>
+<p class="dim">Même lien et mêmes étudiants : chacun reprend sa machine là où il l'a laissée. Un TP noté rendu reste figé aux dates suivantes : prévois pour lui une séance à part.</p>
+<div class="dates"><label>Rythme<select name="weeks"><option value="1">Chaque semaine</option><option value="2">Toutes les 2 semaines</option><option value="0">Une seule date</option></select></label><label><span id="dates-label">Jusqu'au</span><input name="last" type="date"></label><button id="dates-add" type="button">Ajouter</button></div>
+<ul id="dates-list" aria-label="Autres dates prévues"></ul><p id="dates-state" class="dim" role="status"></p></fieldset>
+<label id="edit-keep">Effacer automatiquement la séance<select name="keep"><option value="">Jamais</option><option value="30">30 jours après la dernière fin</option><option value="90">90 jours après la dernière fin</option><option value="180">180 jours après la dernière fin</option><option value="365">365 jours après la dernière fin</option></select></label>
 <p id="edit-erase" class="dim" role="status"></p>
 <fieldset id="scenes"><legend>Décor de la séance</legend></fieldset>
 <p id="edit-from" class="dim"></p>

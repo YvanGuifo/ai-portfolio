@@ -149,6 +149,17 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 #messages { display: grid; gap: .5rem; padding: 0; list-style: none; }
 #messages:empty { display: none; }
 #messages li { display: grid; gap: .6rem; background: var(--alert); }
+#why { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; }
+#why label { flex: 1 1 16rem; margin: 0; }
+#why .error { flex: 1 0 100%; }
+#why .error:empty { display: none; }
+#feedback:empty { display: none; }
+#feedback details { padding: .7rem 1rem; background: var(--track); }
+#feedback summary { font-weight: 600; cursor: pointer; }
+#feedback details > * + * { margin-top: .75rem; }
+#feedback h3 { margin-bottom: 0; }
+#feedback ul { display: grid; gap: .6rem; padding: 0; list-style: none; }
+#feedback .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 #messages .said { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
 #messages .reply { border-top: 1px solid var(--ink); padding-top: .6rem; }
 #messages .reply:empty { display: none; }
@@ -183,12 +194,12 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 #model-note p, #models > p { margin-top: .4rem; }
 #say form > * + * { margin-top: 1rem; }
 
-#progress { margin-bottom: 2rem; }
-#progress h2 { font: 600 1rem "Instrument Sans", system-ui, sans-serif; }
-#progress-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 1.25rem 1.75rem; padding: 0; margin-top: .25rem; list-style: none; }
-#progress-list li { display: grid; align-content: end; gap: .4rem; overflow-wrap: anywhere; }
-#progress-list p { color: var(--dim); }
-#progress-list b { margin-right: .3rem; color: var(--ink); font: 400 3.4rem/1 var(--display); }
+.solved { margin-bottom: 2rem; }
+.solved h2 { font: 600 1rem "Instrument Sans", system-ui, sans-serif; }
+.solved ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 1.25rem 1.75rem; padding: 0; margin-top: .25rem; list-style: none; }
+.solved li { display: grid; align-content: end; gap: .4rem; overflow-wrap: anywhere; }
+.solved li p { color: var(--dim); }
+.solved b { margin-right: .3rem; color: var(--ink); font: 400 3.4rem/1 var(--display); }
 
 #look { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; margin-bottom: 1.5rem; padding: .9rem 1.25rem; background: var(--alert); }
 #look h2 { font-size: 1.5rem; }
@@ -294,6 +305,18 @@ th { border-bottom: 2px solid var(--ink); font-weight: 600; }
 #s-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 #share .error:not(:empty), #s-state:not(:empty) { margin-top: .75rem; }
 #share .actions { margin-top: 1rem; }
+.dates { display: grid; grid-template-columns: 1fr 1fr auto; gap: 1rem; align-items: end; margin-bottom: 1rem; }
+.dates label, #f-list label { margin: 0; }
+#dates .dim { margin-bottom: .75rem; }
+#dates-list, #f-list { display: grid; gap: .4rem; margin-bottom: .75rem; padding: 0; list-style: none; }
+#dates-list:empty { display: none; }
+#dates-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+#dates { margin-bottom: 1rem; }
+#f-list li { padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
+#f-list p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#send { width: min(46rem, 96vw); }
+#send form > * + * { margin-top: 1rem; }
+.motive { padding: .7rem 1rem; background: var(--alert); font-weight: 600; overflow-wrap: anywhere; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 #scenes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; border: 0; }
 #scenes legend { margin-bottom: .3rem; font-weight: 600; }
@@ -444,6 +467,7 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   #p-marks button { grid-template-columns: 4rem minmax(0, 1fr); }
   #p-marks span { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
   .pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .dates { grid-template-columns: minmax(0, 1fr); }
   .session { grid-template-columns: minmax(0, 1fr); }
   .session time { display: flex; gap: .6rem; align-items: baseline; }
   .session > .actions { grid-column: 1; }

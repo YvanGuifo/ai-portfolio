@@ -3,7 +3,7 @@ import { cleanLogin, validProof } from "../public/js/account.js";
 import { MAX_LIST, checkClass } from "../public/js/classlist.js";
 import { HTML, MAX_FILE, PAGE_POLICY, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
-import { cleanCode, validKeep, validMinutes, validScene, validStart } from "../public/js/journal.js";
+import { cleanCode, cleanDates, validKeep, validMinutes, validScene, validStart } from "../public/js/journal.js";
 import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
@@ -15,6 +15,7 @@ const json = (body, status = 200, cookies = []) =>
 
 const ROOM = /^[a-z0-9]{10}$/;
 const DAY = 86_400;
+const BAD_DATES = "autres dates refusées : elles doivent être à venir, après la première séance, sans se chevaucher, et 60 au plus";
 const cookie = (name, value, age = 30 * DAY) =>
   `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
 const accountCookie = (session, login) => cookie("account", `${session}.${encodeURIComponent(login)}`);
@@ -52,12 +53,14 @@ export default {
         return json({ now: Date.now(), login, rooms: await (await space(env, token)).list(token) }, 200, [accountCookie(session, login)]);
       }
       if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
-      const { title, scene = "massif", starts = Date.now(), minutes = 120, keep = null, from = null, model = false, follow = false } = await body(request);
+      const { title, scene = "massif", starts = Date.now(), minutes = 120, keep = null, from = null, model = false, follow = false, later = [] } = await body(request);
       if (!validStart(starts) || !validMinutes(minutes) || !validKeep(keep)) return json({ error: "date ou durée invalide" }, 400);
       if (!validScene(scene)) return json({ error: "décor inconnu" }, 400);
+      const dates = model === true ? [] : cleanDates(later, starts + minutes * 60_000, Date.now());
+      if (!dates) return json({ error: BAD_DATES }, 400);
       if (from !== null && !(ROOM.test(from) && (await stub(env, from).owns(token)))) return json({ error: "séance d'origine introuvable" }, 404);
       const id = randomText(10);
-      await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000, keep, model === true, scene);
+      await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000, keep, model === true, scene, dates);
       if (from !== null)
         try {
           await stub(env, id).copy(from, token, follow === true && model !== true);
@@ -76,10 +79,12 @@ export default {
     const teacherToken = (await owner(request, env)) || readCookie(request, `t_${room}`) || readCookie(request, "teacher");
 
     if (request.method === "POST" && action === "plan") {
-      const { title, scene = "massif", starts, minutes, keep = null } = await body(request);
+      const { title, scene = "massif", starts, minutes, keep = null, later = [] } = await body(request);
       if (!validStart(starts) || !validMinutes(minutes) || !validKeep(keep)) return json({ error: "date ou durée invalide" }, 400);
       if (!validScene(scene)) return json({ error: "décor inconnu" }, 400);
-      const done = await target.plan(teacherToken, cleanTitle(title), starts, starts + minutes * 60_000, keep, scene);
+      const dates = cleanDates(later, starts + minutes * 60_000, Date.now());
+      if (!dates) return json({ error: BAD_DATES }, 400);
+      const done = await target.plan(teacherToken, cleanTitle(title), starts, starts + minutes * 60_000, keep, scene, dates);
       return done ? json({}) : json({ error: "accès refusé" }, 403);
     }
 
@@ -229,6 +234,13 @@ export default {
       if (typeof comment !== "string" || comment.length > MAX_COMMENT) return json({ error: "commentaire invalide" }, 400);
       const result = await target.saveMark(teacherToken, Number(student), levels, comment.trim());
       return result.error ? json({ error: result.error }, result.status) : json({});
+    }
+
+    if (request.method === "POST" && action === "feedback") {
+      const { students } = await body(request);
+      if (!Array.isArray(students) || !students.every(Number.isInteger)) return json({ error: "étudiants invalides" }, 400);
+      const result = await target.sendFeedback(teacherToken, students);
+      return result.error ? json({ error: result.error }, result.status) : json(result);
     }
 
     if (request.method === "POST" && action === "check") {

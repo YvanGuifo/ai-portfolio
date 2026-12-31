@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_GRID, cleanGrid, cleanLevels, gradeRows, mark, number, scenarios, stats } from "../public/js/grades.js";
+import { DEFAULT_GRID, cleanGrid, cleanLevels, feedback, gradeRows, mark, number, scenarios, stats } from "../public/js/grades.js";
 
 const all = (level) => Object.fromEntries(DEFAULT_GRID.map((c) => [c.id, level]));
 
@@ -63,4 +63,20 @@ test("le fichier des notes distingue zéro, incomplet et non noté", () => {
   assert.deepEqual([rows[4][2], rows[4][11]], ["6,67", "noté, travail changé depuis"]);
   assert.equal(rows.every((r) => r.length === rows[0].length), true);
   assert.equal(number(14.5), "14,5");
+});
+
+test("le retour à l'étudiant reprend la grille remplie, et n'existe pas tant qu'un critère manque", () => {
+  const grid = [
+    { id: "a", zone: "livrable", name: "Consigne", points: 8, levels: ["rien", "un peu", "tout", "mieux"] },
+    { id: "b", zone: "comprehension", name: "Explique", points: 12, levels: ["", "", "", ""] },
+  ];
+  assert.equal(feedback(grid, { a: 3 }, "Bien"), null);
+  assert.equal(feedback(grid, {}, ""), null);
+  assert.deepEqual(feedback(grid, { a: 3, b: 1, retire: 2 }, "Bien"), {
+    total: 12, max: 20, livrable: { max: 8, points: 8 }, comprehension: { max: 12, points: 4 }, comment: "Bien",
+    criteria: [
+      { zone: "livrable", name: "Consigne", points: 8, level: 3, text: "mieux", next: null },
+      { zone: "comprehension", name: "Explique", points: 12, level: 1, text: "en partie", next: "acquis" },
+    ],
+  });
 });

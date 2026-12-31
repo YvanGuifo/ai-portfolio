@@ -1,6 +1,6 @@
 import { gzip } from "./archive.js";
 import { exportReplay, exportWork, presence, savePresence } from "./export.js";
-import { EXTRA_TIME, attention, cleanMessage, compareCommands, compareFiles, failures, formatLeft, personalEnd, showCode, validMinutes } from "./journal.js";
+import { EXTRA_TIME, REASONS, addBlock, attention, cleanMessage, commonBlocks, compareCommands, compareFiles, failures, formatLeft, personalEnd, showCode, validMinutes } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupClass } from "./class.js";
 import { setupCourses } from "./courses.js";
@@ -42,7 +42,7 @@ const link = connect(`/api/rooms/${room}/ws/teacher`, {
     else if (message.t === "roster") roster(message);
     else if (message.t === "cmd") {
       command(message);
-      active(message, message.code);
+      active(message, true);
     } else if (message.t === "active") active(message);
     else if (message.t === "hand") hand(message);
     else if (message.t === "checked") checked(message);
@@ -160,12 +160,13 @@ const when = (ts) => new Date(ts).toLocaleString("fr-FR", { weekday: "long", day
 const today = (ts) => new Date(ts).toDateString() === new Date().toDateString();
 function hours(message) {
   ({ until, closed } = message);
-  const { starts, now } = message;
+  const { starts, now, later } = message;
   const early = closed && now < starts;
-  setText($("hours"), !until ? "Séance ouverte, sans heure de fin."
+  const next = later.length ? ` ${closed && !early ? "Prochaine date" : later.length > 1 ? `Puis ${later.length} autres dates, la prochaine` : "Autre date"} : ${when(later[0][0])}.` : "";
+  setText($("hours"), (!until ? "Séance ouverte, sans heure de fin."
     : early ? `La séance ouvre le ${when(starts)}. D'ici là, les étudiants peuvent s'inscrire, mais leur terminal reste fermé.`
     : closed ? `Séance terminée depuis ${today(until) ? hour(until) : `le ${when(until)}`}. Les terminaux sont arrêtés, les travaux sont conservés.`
-    : `Séance ouverte jusqu'à ${hour(until)}.${graded ? " Un TP noté en cours n'est jamais coupé." : ""}`);
+    : `Séance ouverte jusqu'à ${hour(until)}.${graded ? " Un TP noté en cours n'est jamais coupé." : ""}`) + next);
   $("begin").hidden = !early;
   $("prolong").hidden = $("longer").hidden = early;
   $("prolong").textContent = closed ? "Rouvrir maintenant" : "Prolonger la séance";
@@ -206,8 +207,8 @@ function roster(message) {
       card.shown.textContent = "";
       if (opened === card) history(card);
     }
-    const { online, submitted, hand, unread, asked, last, done, fails, exercises } = student;
-    Object.assign(card, { online, submitted, hand, unread, asked, last, done, fails, exercises });
+    const { online, submitted, hand, unread, asked, reason, last, done, fails, blocks, exercises } = student;
+    Object.assign(card, { online, submitted, hand, unread, asked, reason, last, done, fails, blocks, exercises });
     card.outside.hidden = student.listed;
     card.graded = student.graded;
     card.extra = student.extra;
@@ -233,20 +234,22 @@ function roster(message) {
 }
 
 // ------------------------------------------------------------ appels et progression
-function active({ s, ts }, code = null) {
+function active({ s, ts, code, cmd }, typed = false) {
   const card = cards.get(s);
   if (!card) return;
   card.last = Math.max(card.last, ts);
-  if (code !== null) {
+  if (typed) {
+    card.blocks = addBlock(card.blocks, { cmd, code, ts });
     card.done += 1;
     card.fails = failures([code]) && card.fails + 1;
   }
   look();
 }
 
-function hand({ s, hand }) {
+function hand({ s, hand, reason }) {
   const card = cards.get(s);
   if (card && card.hand !== hand) Object.assign(card, { hand, asked: null });
+  if (card) card.reason = reason;
   look();
 }
 
@@ -262,8 +265,11 @@ function look() {
     card.raised.hidden = card.lower.hidden = !card.hand;
     card.answer.hidden = card.seen.hidden = !card.unread;
     if (card.asked && document.activeElement === card.ask) card.go.focus(); // le bouton disparaît : garder le clavier dans la file
-    card.ask.hidden = !card.hand || Boolean(card.asked);
-    const calls = [card.hand && `main levée ${ago(now - card.hand)}`, card.hand && card.asked === "waiting" && "message envoyé", card.unread && "a répondu à ton message"].filter(Boolean).join(", ");
+    card.ask.hidden = !card.hand || Boolean(card.asked) || Boolean(card.reason?.text); // il a déjà dit pourquoi
+    const motive = card.hand && opened === card && card.reason;
+    card.motive.hidden = !motive;
+    setText(card.motive, motive ? `Motif de son appel : ${REASONS[motive.kind]}${motive.text ? `, « ${motive.text} »` : ""}` : "");
+    const calls = [card.hand && `main levée ${ago(now - card.hand)}`, card.hand && card.reason && `motif : ${REASONS[card.reason.kind]}${card.reason.text ? " (précision à lire dans son panneau)" : ""}`, card.hand && card.asked === "waiting" && "message envoyé", card.unread && "a répondu à ton message"].filter(Boolean).join(", ");
     setText(card.why, calls ? `${calls}${card.online ? "" : ", déconnecté"}` : why ?? "");
     setText(card.progress, `${why && !card.hand ? `${why}. ` : ""}${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}`);
     card.node.classList.toggle("attention", Boolean(card.hand || card.unread || why));
@@ -282,6 +288,21 @@ function look() {
   setText($("n-hands"), String(hands));
   if (!model) document.title = `${hands + answers ? `(${hands + answers}) ` : ""}EduTerm : ma classe`;
   $("look").hidden = !rows.length;
+  blocked(now);
+}
+
+/** Commandes sur lesquelles plusieurs étudiants échouent, sans aucun nom : de quoi faire un point avec toute la classe. */
+function blocked(now) {
+  const list = commonBlocks([...cards.values()], now);
+  const total = [...cards.values()].filter((card) => card.online && !card.submitted).length;
+  const texts = list.map(({ name, count, missing }) => [name, count, ` étudiants sur ${total} échouent sur `, missing ? " (commande introuvable)" : ""]);
+  const key = JSON.stringify(texts);
+  if (blocked.last === key) return;
+  blocked.last = key;
+  $("blocks").hidden = !list.length;
+  $("blocks-list").replaceChildren(...texts.map(([name, count, text, note]) => el("li", {},
+    el("p", {}, el("b", { textContent: count }), text, el("strong", { textContent: name }), note),
+    el("progress", { max: total, value: count, ariaLabel: `${name} : ${count} sur ${total}` }))));
 }
 
 /** Un carré par exercice vérifié, plein s'il est réussi. */
@@ -395,6 +416,8 @@ function createCard({ id, name, matricule, code }) {
     write: el("button", { textContent: "Écrire" }),
     grade: el("button", { textContent: "Noter" }),
     why: el("span", { className: "dim" }),
+    motive: el("p", { className: "motive", hidden: true }),
+    blocks: [], // programmes sur lesquels il bloque
     ask: el("button", { textContent: "De quoi s'agit-il ?", ariaLabel: `De quoi s'agit-il ? Demander à ${name}`, title: "Envoie la question à l'étudiant, qui peut y répondre", hidden: true }),
     commands: el("ol", { className: "list" }),
     alerts: el("ul", { className: "list" }),
@@ -430,6 +453,7 @@ function createCard({ id, name, matricule, code }) {
       "div",
       { className: "detail" },
       el("div", { className: "about" }, el("h2", { textContent: name }), number(matricule)),
+      card.motive,
       card.mail,
       el("div", { className: "window" }, card.screen),
       el("div", { className: "actions" }, card.control, card.write, card.verify, card.grade, card.save, card.reset, card.remove),
@@ -565,6 +589,7 @@ function toggle(card) {
     markRead(card);
   }
   layout();
+  look(); // le motif d'un appel ne se lit que dans le panneau ouvert
   if (opened) reveal(card);
   link.send({ t: "watch", s: opened?.id ?? null });
 }

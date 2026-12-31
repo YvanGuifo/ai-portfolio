@@ -5,6 +5,8 @@
 export const ZONES = { livrable: "Livrable", comprehension: "Compréhension" };
 export const MAX_CRITERIA = 10;
 export const MAX_COMMENT = 1000;
+/** Sens des niveaux 0 à 3, quand la grille ne les décrit pas. */
+export const LEVELS = ["aucune preuve", "en partie", "acquis", "approfondi"];
 
 /** Grille proposée au départ. La compréhension pèse un peu plus que le livrable : 11 points sur 20. */
 export const DEFAULT_GRID = [
@@ -62,6 +64,18 @@ export function mark(grid, levels) {
     livrable: part(grid.filter((c) => c.zone === "livrable")),
     comprehension: part(grid.filter((c) => c.zone === "comprehension")),
   };
+}
+
+/** Retour envoyé à l'étudiant : la grille remplie et le commentaire, ou null tant qu'un critère n'est pas noté. */
+export function feedback(grid, levels, comment) {
+  const { total, max, livrable, comprehension } = mark(grid, levels);
+  if (total === null) return null;
+  const text = (c, level) => c.levels[level] || LEVELS[level];
+  const criteria = grid.map((c) => {
+    const level = levels[c.id];
+    return { zone: c.zone, name: c.name, points: c.points, level, text: text(c, level), next: level < 3 ? text(c, level + 1) : null };
+  });
+  return { total, max, livrable, comprehension, criteria, comment };
 }
 
 /** Ce que la grille donnerait à des copies types, pour vérifier la pondération avant de noter. */

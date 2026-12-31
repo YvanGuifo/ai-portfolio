@@ -43,7 +43,11 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
   est conservé, et l'enseignant peut toujours revoir, noter et exporter. Un TP noté, ses temps majorés et ses questions
   ne sont jamais coupés : la séance s'allonge d'autant.
 - **Prolonger**, avant ou après la fin, de 5 minutes à 2 heures : la page de l'étudiant se rouvre toute seule.
-- **Rouvrir à une autre date**, autant de fois que nécessaire, une date à la fois : même lien, mêmes étudiants, même machine, et la
+- **Dates récurrentes** : programmer tout le semestre en une fois, chaque semaine, toutes les deux semaines ou date par date, 60 autres
+  dates au plus, puis retirer les jours fériés et les vacances. Même lien, mêmes étudiants, même machine. La date suivante s'affiche une heure après la
+  fin, le temps de prolonger, et la séance s'ouvre toute seule à l'heure dite. « Ouvrir maintenant » plusieurs jours à l'avance ajoute une date
+  sans toucher à celles qui sont prévues.
+- **Rouvrir à une autre date**, autant de fois que nécessaire : même lien, mêmes étudiants, même machine, et la
   présence est comptée par date. Un TP noté rendu reste figé : pour continuer après lui, utiliser « Séance suivante ». Après un
   rechargement, l'horloge de la machine repart de la première date.
 - **Décor** : massif, forêt, archipel, ville ou dunes, changé en direct chez les étudiants.
@@ -83,7 +87,8 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
   `gdb` et `perl` manquent aussi.
 - **Reprise** : après un rechargement ou une coupure, la machine est reconstruite en rejouant les touches.
 - **Travail enregistré** pour la séance suivante pendant les pauses de frappe, et avec « Enregistrer maintenant ».
-- **Appeler l'enseignant**, puis baisser la main ; l'étudiant voit que son appel est bien transmis.
+- **Appeler l'enseignant**, puis baisser la main ; l'étudiant voit que son appel est bien transmis. Il peut dire pourquoi, une fois par appel :
+  un motif dans une liste (bloqué, question sur le sujet, problème technique, j'ai terminé) et une précision de 200 caractères au plus.
 - **Temps restant**, avec un rappel à 5 minutes et à 1 minute de la fin.
 - **Information** : une mention permanente dit à l'étudiant ce qui est transmis à l'enseignant, et un bandeau signale une prise en main.
 
@@ -101,8 +106,13 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Réinitialiser** la machine d'un étudiant, après confirmation : ses fichiers actuels sont perdus.
 - **À voir maintenant** : les mains levées dans l'ordre d'appel, les réponses à lire, puis les étudiants sans activité depuis
   5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être bloqué.
+- **Motif de l'appel** : il s'affiche à côté du nom. La précision écrite par l'étudiant se lit seulement dans son panneau ouvert, au cas où l'écran est
+  projeté, et s'efface quand la main est baissée.
+- **Blocages communs** : « 12 étudiants sur 38 échouent sur chmod », sans aucun nom, pour faire un point avec toute la classe. Compte les
+  étudiants en ligne dont le dernier essai de la commande a échoué depuis 10 minutes au plus, et s'affiche à partir de 3. Les lignes composées avec
+  `&&` ou `||` sont ignorées : on ne sait pas quelle commande a échoué. Un échec attendu, comme un test de droits, compte aussi.
 - **« De quoi s'agit-il ? »** : à côté de chaque main levée, un clic pose la question à l'étudiant, qui y répond dans sa page. Une seule
-  question par main levée, même avec deux enseignants. La main reste levée, à la même place, jusqu'à ce que quelqu'un la baisse.
+  question par main levée, même avec deux enseignants, et aucune si l'étudiant a déjà précisé sa demande. La main reste levée, à la même place, jusqu'à ce que quelqu'un la baisse.
 - **Écrire** à toute la classe ou à un seul étudiant, 500 caractères au plus. Un absent voit les 5 derniers messages en
   se connectant.
 - **Réponse de l'étudiant** : une seule, au dernier message individuel reçu, aussi pendant un TP noté. Il ne peut pas écrire de
@@ -185,7 +195,11 @@ Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, o
   s'adapter). L'éditeur montre la note d'un excellent travail que l'étudiant ne sait pas expliquer.
 - La dernière grille enregistrée est proposée pour les séances suivantes ; la changer recalcule les notes déjà données.
 - **Tableau des notes** : moyenne, médiane et export CSV pour Excel.
-- Une seule note par étudiant et par séance. Les étudiants ne voient ni leur note, ni le commentaire.
+- **Retour à l'étudiant** : il reçoit sa note, sa grille remplie, ce qu'on attend au niveau suivant de chaque critère, et le commentaire. Rien ne part
+  tout seul : l'enseignant relit la liste des retours, décoche qui il veut, puis envoie. Seules les copies entièrement notées partent, jamais
+  pendant un TP noté. Modifier une note ensuite ne change le retour qu'après un nouvel envoi. L'étudiant le lit sur la page de la séance, même
+  terminée, avec le navigateur qu'il a utilisé en séance ; il ne le retrouve pas dans une « Séance suivante ».
+- Une seule note par étudiant et par séance.
 
 ## 10. Après la séance
 

@@ -1,10 +1,10 @@
 // Notation par l'enseignant : la fiche d'un étudiant, le tableau des notes et l'éditeur de grille.
 import { csv } from "./archive.js";
 import { file, save, stamp } from "./export.js";
-import { DEFAULT_GRID, MAX_CRITERIA, ZONES, cleanGrid, gradeRows, mark, number, scenarios, stats } from "./grades.js";
+import { DEFAULT_GRID, LEVELS, MAX_CRITERIA, ZONES, cleanGrid, gradeRows, mark, number, scenarios, stats } from "./grades.js";
 import { $, el, post } from "./ui.js";
 
-const LEVELS = ["aucune preuve", "en partie", "acquis", "approfondi"];
+const sentState = (s) => (!s.sent ? "" : s.changed ? "modifié depuis l'envoi" : `envoyé le ${new Date(s.sent).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`);
 
 /** `open(id)` ouvre le travail d'un étudiant ; la fiche de notation s'affiche à côté. */
 export function setupNotes(room, open) {
@@ -67,7 +67,7 @@ export function setupNotes(room, open) {
     }));
     form.comment.value = student.comment;
     $("m-state").textContent = student.stale && Object.keys(student.levels).length
-      ? "Attention : cette note a été donnée avant que l'étudiant ne reçoive une nouvelle machine." : "";
+      ? "Attention : cette note a été donnée avant que l'étudiant ne reçoive une nouvelle machine." : student.sent ? `Retour ${sentState(student)}.` : "";
     $("m-retry").hidden = true;
     $("m-next").hidden = data.students.length < 2;
     showTotal();
@@ -130,7 +130,7 @@ export function setupNotes(room, open) {
   });
 
   // ------------------------------------------------------------------ tableau des notes
-  async function table() {
+  async function table(before = "") {
     flush();
     try {
       await load();
@@ -139,7 +139,7 @@ export function setupNotes(room, open) {
       return;
     }
     const { max, livrable, comprehension } = mark(data.grid, {});
-    $("t-head").replaceChildren(...["Matricule", "Nom", `Note / ${number(max)}`, `Livrable / ${number(livrable.max)}`, `Compréhension / ${number(comprehension.max)}`, "Vérification", "Fiche"]
+    $("t-head").replaceChildren(...["Matricule", "Nom", `Note / ${number(max)}`, `Livrable / ${number(livrable.max)}`, `Compréhension / ${number(comprehension.max)}`, "Vérification", "Retour", "Fiche"]
       .map((textContent) => el("th", { scope: "col", textContent })));
     const totals = [];
     $("t-rows").replaceChildren(...data.students.map((s) => {
@@ -151,19 +151,73 @@ export function setupNotes(room, open) {
         open(s.id);
       });
       const cells = [s.matricule ?? "", s.name, m.total !== null ? number(m.total) : m.done ? `${m.done} sur ${data.grid.length}` : "", number(m.livrable.points), number(m.comprehension.points),
-        s.checked === "ecart" ? "écart" : s.checked ?? "non vérifié"];
+        s.checked === "ecart" ? "écart" : s.checked ?? "non vérifié", sentState(s)];
       return el("tr", {}, ...cells.map((textContent) => el("td", { textContent })), el("td", {}, go));
     }));
     const s = stats(totals);
-    $("t-stats").textContent = s
+    $("t-stats").textContent = (before && `${before} `) + (s
       ? `${s.count} copie${s.count > 1 ? "s" : ""} notée${s.count > 1 ? "s" : ""} sur ${data.students.length}. Moyenne ${number(s.mean)}, médiane ${number(s.median)}.`
-      : "Aucune copie entièrement notée pour l'instant.";
+      : "Aucune copie entièrement notée pour l'instant.");
     if (!$("notes").open) $("notes").showModal();
   }
-  $("grades").addEventListener("click", table);
+  $("grades").addEventListener("click", () => table());
   $("t-close").addEventListener("click", () => $("notes").close());
   $("t-save").addEventListener("click", () =>
     save(new Blob([csv(gradeRows(data.grid, data.students, stamp))], { type: "text/csv" }), `notes-${file(data.title)}.csv`));
+
+  // ------------------------------------------------------------------ retour aux étudiants
+  const sending = $("send").querySelector("form");
+  /** Montre ce que chacun lira, avant tout envoi : un ancien commentaire a pu être écrit pour l'enseignant seul. */
+  async function offer(id = null) {
+    await flush();
+    if (dirty) return;
+    try {
+      await load();
+    } catch (error) {
+      $(id ? "m-state" : "notes-state").textContent = `Retours indisponibles : ${error.message}`;
+      return;
+    }
+    const asked = data.students.filter((s) => id === null || s.id === id);
+    const ready = asked.filter((s) => !s.stale && mark(data.grid, s.levels).total !== null);
+    const waiting = ready.filter((s) => id !== null || !s.sent || s.changed);
+    const missing = asked.length - ready.length;
+    const already = ready.length - waiting.length;
+    $("f-list").replaceChildren(...waiting.map((s) => {
+      const { total, max } = mark(data.grid, s.levels);
+      return el("li", {},
+        el("label", { className: "tick" }, el("input", { type: "checkbox", value: s.id, checked: true }), `${s.name}, ${number(total)} / ${number(max)}${s.sent ? ` (${sentState(s)})` : ""}`),
+        el("p", { className: s.comment ? "" : "dim", textContent: s.comment || "Sans commentaire." }));
+    }));
+    $("f-skip").textContent = [
+      missing && (id ? "Note tous les critères de sa machine actuelle avant d'envoyer son retour." : `Pas encore entièrement noté${missing > 1 ? "s" : ""} : ${missing}. Rien ne leur est envoyé.`),
+      already && `Déjà envoyé${already > 1 ? "s" : ""} et inchangé${already > 1 ? "s" : ""} : ${already}.`,
+    ].filter(Boolean).join(" ");
+    $("f-note").hidden = sending.querySelector(".primary").disabled = !waiting.length;
+    sending.querySelector(".error").textContent = "";
+    offer.id = id;
+    $("send").showModal();
+  }
+  sending.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const problem = sending.querySelector(".error");
+    const students = [...sending.querySelectorAll(":checked")].map((box) => Number(box.value));
+    if (!students.length) return void (problem.textContent = "Coche au moins un étudiant.");
+    const button = sending.querySelector(".primary");
+    button.disabled = true;
+    try {
+      const { sent } = await post(`/api/rooms/${room}/feedback`, { students });
+      const text = `${sent} retour${sent > 1 ? "s" : ""} envoyé${sent > 1 ? "s" : ""}.`;
+      $("send").close();
+      if (offer.id === null) await table(text);
+      else $("m-state").textContent = text;
+    } catch (error) {
+      problem.textContent = `Retours non envoyés : ${error.message}`;
+    }
+    button.disabled = false;
+  });
+  $("t-send").addEventListener("click", () => offer());
+  $("m-send").addEventListener("click", () => offer(student.id));
+  $("f-close").addEventListener("click", () => $("send").close());
 
   // -------------------------------------------------------------------- éditeur de grille
   const editor = $("grid-edit").querySelector("form");
