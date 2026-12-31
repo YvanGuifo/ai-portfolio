@@ -47,15 +47,22 @@ relecture. Un fichier ajouté en cachette apparaît donc comme un écart.
   mot de passe (PBKDF2-HMAC-SHA256, 600 000 tours, minimum conseillé par
   [l'OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)) ; le relais ne garde
   qu'une empreinte salée du résultat. Une connexion inutilisée expire après 30 jours.
-- Mot de passe oublié : seul le code de secours, affiché à la création du compte, permet d'en choisir un autre.
-  Aucun e-mail n'est demandé ni envoyé. Sans ce code, l'accès aux séances du compte est perdu.
+- Mot de passe oublié : le code de secours, affiché à la création du compte, permet d'en choisir un autre. Aucun e-mail
+  n'est demandé ni envoyé. Code perdu aussi : l'administrateur en donne un nouveau, sinon l'accès aux séances est perdu.
+- L'administrateur est le compte nommé par `ADMIN_LOGIN`. Il ne voit ni les mots de passe ni les séances des autres. Il
+  pourrait pourtant se servir d'un nouveau code de secours pour entrer dans un compte : l'action est écrite dans « Dernières
+  actions », l'enseignant est déconnecté et son ancien code ne marche plus. C'est donc un rôle de confiance. Un compte suspendu
+  ne peut plus se connecter ; une page de classe déjà ouverte le reste jusqu'à sa fermeture.
+- Touches et commandes sont enregistrées pour toute la classe au plus toutes les 5 s. Le navigateur de l'étudiant garde sa copie
+  jusqu'à la confirmation et la renvoie après une coupure. Il faudrait que le relais s'arrête **et** que la page de l'étudiant se
+  ferme dans ces quelques secondes pour perdre une frappe.
 - Après 30 essais ratés, un compte refuse toute nouvelle connexion pendant 15 minutes. Une personne qui connaît
   l'identifiant peut donc bloquer la connexion, mais pas déconnecter un enseignant déjà connecté.
 - Toute personne qui a le code enseignant peut créer un compte ; elle ne voit que ses propres séances et celles qu'on partage avec elle.
 - Noms, matricules, travaux, notes et commentaires restent enregistrés chez Cloudflare jusqu'à leur suppression, manuelle ou automatique.
 
-- Séance suivante : le dossier personnel est enregistré après une pause dans la frappe, au plus toutes les 45 s, et au moins
-  toutes les 2 minutes si l'étudiant tape sans arrêt. Fermer la page aussitôt après une modification peut la perdre : le
+- Séance suivante : le dossier personnel est enregistré après une pause dans la frappe, au plus toutes les 3 minutes, et au
+  moins toutes les 5 minutes si l'étudiant tape sans arrêt. Fermer la page aussitôt après une modification peut la perdre : le
   bouton « Enregistrer maintenant » évite ce cas. Limites : 1 Mo compressé en tout, fichiers de plus de 1 Mo non gardés
   (l'étudiant est prévenu). L'historique des commandes et les programmes en cours ne sont pas repris.
 - Ces fichiers viennent du navigateur de l'étudiant : la relecture prouve ce qu'il a fait **pendant** la séance, pas
@@ -102,6 +109,8 @@ node e2e/document.mjs            # document donné comme sujet : Markdown, page 
 node e2e/lecteur.mjs             # lecteur de TP : frise, vitesse, déplacement, exploration
 node e2e/messages.mjs            # réponse unique à un message individuel : direct, coupure, envois forgés, export
 node e2e/retours.mjs             # retour à l'étudiant, blocages communs, motif d'un appel
+node e2e/quota.mjs               # relais coupé net sans perte, écrans envoyés seulement si un enseignant regarde, quota affiché
+node e2e/admin.mjs               # administrateur : droits, nouveau code de secours, suspension
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
@@ -116,7 +125,11 @@ npm ci
 npm run build
 npx wrangler deploy
 npx wrangler secret put CREATE_CODE   # le code demandé une fois, pour créer un compte enseignant
+npx wrangler secret put ADMIN_LOGIN   # facultatif : identifiant du compte administrateur
 ```
+
+Créer le compte administrateur **avant** de donner son identifiant à `ADMIN_LOGIN` : sinon, la première personne qui a le code
+enseignant et choisit cet identifiant devient administratrice. Sans `ADMIN_LOGIN`, la page d'administration est fermée à tous.
 
 L'adresse obtenue (`https://eduterm-edge.<compte>.workers.dev`) est fixe.
 
@@ -132,12 +145,15 @@ même image, et chaque construction en produit une nouvelle.
 - Compiler un petit programme C a pris 3 à 5 s lors de l'essai. `gcc -static` n'est pas possible.
 - Les calculs sont lents : une boucle bash de 100 000 tours a pris 28 s lors de l'essai.
 - Environ 85 Mo à télécharger au premier chargement ; l'onglet a pris environ 750 Mo de mémoire, avec une pointe à 1 Go au démarrage.
-- Quota gratuit de Cloudflare, par compte et par jour : 100 000 requêtes (20 messages WebSocket reçus comptent
-  pour une) et 100 000 lignes écrites dans la base. L'écriture est la limite la plus proche :
-  - pire cas, 40 étudiants qui tapent sans arrêt pendant 2 h, avec une commande toutes les 10 s :
-    40 × (900 envois + 720 commandes) = 64 800 lignes, donc un seul TP par jour ;
-  - hypothèse de 30 % du temps à taper et 100 commandes par étudiant : 40 × 370 = 14 800 lignes, soit 6 TP.
-  Une fois le quota atteint, le relais ne peut plus rien enregistrer jusqu'au lendemain (minuit UTC).
+- [Quota gratuit de Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing/), par compte et par jour :
+  100 000 lignes écrites, 100 000 requêtes (20 messages WebSocket reçus comptent pour une) et 13 000 Go-s, soit environ 28 h de
+  séance active. Une limite atteinte arrête tout le site jusqu'à minuit UTC.
+  - Pire cas, 40 étudiants qui tapent sans arrêt pendant 2 h avec une commande toutes les 10 s : environ 5 800 lignes,
+    11 700 requêtes et 2 h, donc environ 8 TP par jour. Avant le regroupement des enregistrements : environ 76 000 lignes, un TP.
+  - Ces chiffres prolongent un essai local d'une minute avec 40 étudiants fictifs (`e2e/load.mjs`) ; les lignes de rangement
+    sont calculées, pas mesurées. Ils ne viennent pas d'une vraie classe chez Cloudflare.
+  - « Mes séances » affiche la consommation du jour et prévient à 80 %. C'est une estimation : les visites de pages et les
+    connexions n'y sont pas toutes. Le compte exact est dans le tableau de bord de Cloudflare.
 - Un étudiant peut avoir téléchargé un cours avant le TP noté, ou le lire sur un autre appareil : EduTerm ne le voit pas.
 - L'adresse ouverte dans un autre onglet reste inconnue : aucun navigateur ne la donne à une page web. Une sortie n'est pas
   une preuve de fraude (notification, fenêtre ouverte par erreur). Un téléphone ne se voit pas, et un étudiant qui modifie

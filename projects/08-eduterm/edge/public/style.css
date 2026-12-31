@@ -317,6 +317,13 @@ th { border-bottom: 2px solid var(--ink); font-weight: 600; }
 #send { width: min(46rem, 96vw); }
 #send form > * + * { margin-top: 1rem; }
 .motive { padding: .7rem 1rem; background: var(--alert); font-weight: 600; overflow-wrap: anywhere; }
+.person { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem 0; border-top: 1px solid var(--line); }
+#find { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin-bottom: 1rem; }
+#find label { margin: 0; flex: 1 1 16rem; }
+#gauges, #log { margin-top: .75rem; padding: 0; list-style: none; }
+#gauges li { margin-bottom: 1rem; }
+#find { margin-top: 1rem; }
+#ready section { margin-bottom: 3rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 #scenes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; border: 0; }
 #scenes legend { margin-bottom: .3rem; font-weight: 600; }

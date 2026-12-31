@@ -1,6 +1,7 @@
 import { prove } from "./account.js";
 import { MAX_DATES, SCENES, eraseTime, repeats, sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
+import { quotaUse } from "./usage.js";
 
 const form = $("edit").querySelector("form");
 $("scenes").append(...Object.entries(SCENES).map(([value, name]) =>
@@ -38,6 +39,18 @@ async function load() {
   } catch {
     $("problem").textContent = "La liste n'a pas pu être chargée. Vérifie ta connexion, puis recharge la page.";
   }
+}
+
+/** Consommation du site entier. Sans réponse, rien ne s'affiche : la liste des séances ne doit pas en dépendre. */
+async function quota() {
+  const response = await fetch("/api/usage").catch(() => null);
+  if (!response?.ok) return;
+  const { usage, admin } = await response.json();
+  const { share } = quotaUse(usage).worst;
+  $("admin").hidden = !admin;
+  $("usage").hidden = false;
+  $("usage").className = share >= 0.8 ? "error" : "dim";
+  $("usage").textContent = `Quota gratuit du jour, pour tout le site : environ ${Math.round(share * 100)} % utilisé.${share >= 0.8 ? " À 100 %, EduTerm s'arrête jusqu'au lendemain : évite de commencer un TP noté." : ""}`;
 }
 
 /** Lien venu du tableau de bord d'une séance, comme `#partager=<séance>` : ouvre la bonne boîte, une seule fois. */
@@ -388,6 +401,7 @@ $("logout").addEventListener("click", async () => {
 });
 
 // Chaque lecture interroge toutes les séances : on recharge au retour sur l'onglet, et l'horloge suffit entre-temps.
-document.addEventListener("visibilitychange", () => document.hidden || load());
+document.addEventListener("visibilitychange", () => document.hidden || (load(), quota()));
 setInterval(() => document.querySelector(".others[open]") || show(), 60_000); // ne pas refermer un menu ouvert
 load();
+quota();

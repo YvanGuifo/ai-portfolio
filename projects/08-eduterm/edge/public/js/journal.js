@@ -242,9 +242,12 @@ export const MAX_HOME = 1_000_000;
 export const cleanCode = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20);
 export const showCode = (code) => code.match(/.{1,5}/g).join("-");
 
-/** Faut-il enregistrer le dossier ? Après une pause dans la frappe, ou toutes les 2 minutes sans pause. */
+/**
+ * Faut-il enregistrer le dossier ? Après une pause dans la frappe, 3 minutes au moins après la dernière copie, ou 5 minutes sans
+ * pause. Aussi à la fin de la séance et en quittant l'onglet. Entre-temps, le journal des touches suffit à tout reconstruire ici.
+ */
 export const homeDue = ({ dirty, touched, homeAt }, now) =>
-  dirty && ((now - touched > 4000 && now - homeAt > 45_000) || now - homeAt > 120_000);
+  dirty && ((now - touched > 4000 && now - homeAt > 180_000) || now - homeAt > 300_000);
 
 const DAY = 86_400_000;
 

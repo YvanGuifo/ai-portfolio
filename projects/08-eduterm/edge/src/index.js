@@ -8,6 +8,7 @@ import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
 export { Room } from "./room.js";
+export { Site } from "./site.js";
 export { Teacher } from "./teacher.js";
 
 const json = (body, status = 200, cookies = []) =>
@@ -42,6 +43,12 @@ export default {
     if (request.method === "POST" && request.headers.get("X-Requested-With") !== "eduterm")
       return json({ error: "requête refusée" }, 403);
 
+    if (resource === "usage" && request.method === "GET") {
+      const { login } = readSession(request);
+      if (!(await owner(request, env))) return json({ error: "connecte-toi d'abord" }, 401);
+      return json({ usage: await site(env).visit(login), admin: isAdmin(env, login) });
+    }
+    if (resource === "admin") return administer(request, env, room);
     if (resource === "account") return accounts(request, env, room);
     if (resource !== "rooms") return json({ error: "introuvable" }, 404);
 
@@ -317,6 +324,9 @@ const archive = (data) =>
 const cleanTitle = (title) => String(title ?? "").trim().slice(0, 80) || "Séance";
 const imageId = async (env, url) => (await (await env.ASSETS.fetch(new URL("/image/image.json", url))).json()).id;
 
+const site = (env) => env.SITE.get(env.SITE.idFromName("site"));
+/** Un seul administrateur, choisi à l'installation : le compte dont l'identifiant est dans ADMIN_LOGIN. */
+const isAdmin = (env, login) => Boolean(login) && login === cleanLogin(env.ADMIN_LOGIN);
 const account = (env, login) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(login));
 
 /** Cookie du compte : « session.identifiant ». */
@@ -352,6 +362,31 @@ async function attach(request, env, token) {
     }
 }
 
+/** Comptes enseignants : l'administrateur ne voit et ne choisit aucun mot de passe. */
+async function administer(request, env, action) {
+  const { login: admin } = readSession(request);
+  if (!(await owner(request, env))) return json({ error: "connecte-toi d'abord" }, 401);
+  if (!isAdmin(env, admin)) return json({ error: "accès refusé" }, 403);
+  if (request.method === "GET" && !action) {
+    const { accounts: known, ...rest } = await site(env).overview();
+    const list = await Promise.all(known.map(async (a) => ({ ...a, disabled: await account(env, a.login).isDisabled() })));
+    return json({ ...rest, login: admin, accounts: list });
+  }
+  if (request.method !== "POST") return json({ error: "introuvable" }, 404);
+  const { login: target, on } = await body(request);
+  const login = cleanLogin(target);
+  if (!login) return json({ error: "identifiant invalide" }, 400);
+  let result;
+  if (action === "rescue") result = await account(env, login).renewRescue();
+  else if (action === "access" && typeof on === "boolean") {
+    if (login === admin) return json({ error: "tu ne peux pas suspendre ton propre compte" }, 409);
+    result = await account(env, login).setDisabled(!on);
+  } else return json({ error: "introuvable" }, 404);
+  if (!result) return json({ error: "aucun compte à ce nom" }, 404);
+  await site(env).note(action === "rescue" ? "code de secours" : on ? "accès rendu" : "accès suspendu", login);
+  return json(result);
+}
+
 async function accounts(request, env, action) {
   const { session, login: current } = readSession(request);
   if (request.method === "GET" && !action) {
@@ -384,6 +419,7 @@ async function accounts(request, env, action) {
 
   if (result.error) return json({ error: result.error }, result.status);
   await attach(request, env, result.token);
+  if (action === "register") await site(env).visit(login);
   return json({ login, rescue: result.rescue }, 200, [
     accountCookie(result.session, login),
     cookie("teacher", "", 0),

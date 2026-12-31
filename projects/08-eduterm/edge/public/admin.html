@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EduTerm : administration</title><link rel="icon" href="/img/icone.svg"><script src="/js/theme.js"></script><link rel="stylesheet" href="/style.css"><script type="module" src="/js/admin.js"></script></head>
+<body class="teacher">
+<header class="bar"><a class="brand" href="/">EduTerm</a><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
+<div id="fold" class="fold"><nav class="rows" aria-label="Administration"><a href="/seances">Mes séances</a><a href="#quota">Quota du jour</a><a href="#accounts">Comptes enseignants</a><a href="#history">Dernières actions</a></nav>
+<div class="theme" role="group" aria-label="Affichage"><button type="button" data-mode-set="light">Clair</button><button type="button" data-mode-set="dark">Sombre</button></div></div></header>
+<main>
+<div class="agenda"><h1>Administration</h1></div>
+<p id="problem" class="error" role="alert"></p>
+<div id="ready" hidden>
+<section id="quota"><h2>Quota du jour</h2>
+<p class="dim">Pour tout le site, tous enseignants confondus. Estimation : EduTerm compte ce que ses séances consomment. Le compte exact est dans le tableau de bord de Cloudflare. Si un compteur se remplit, le site s'arrête jusqu'à <span id="reset"></span>.</p>
+<ul id="gauges"></ul></section>
+<section id="accounts" class="sessions"><h2>Comptes enseignants</h2>
+<p class="dim">Un compte créé avant cette page y apparaît quand l'enseignant ouvre ses séances. S'il n'est pas dans la liste, écris son identifiant.</p>
+<form id="find"><label>Identifiant de l'enseignant<input name="login" required minlength="3" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button>Nouveau code de secours</button></form>
+<p id="done" role="status"></p>
+<ul id="people"></ul></section>
+<section id="history"><h2>Dernières actions</h2><ul id="log"></ul></section>
+</div>
+</main>
+<dialog id="rescue" aria-labelledby="rescue-title"><h2 id="rescue-title"></h2>
+<p>Remets-lui ce code en main propre ou par un canal sûr : il permet de choisir un nouveau mot de passe. Il ne sera plus affiché, et l'ancien code ne marche plus.</p>
+<p><code id="rescue-code"></code></p>
+<p>À saisir sur EduTerm, « Enseignant », « Mot de passe oublié », avec son identifiant et ce code.</p>
+<div class="actions"><button id="rescue-copy" type="button">Copier</button><button id="rescue-done" type="button" class="primary">C'est noté</button></div></dialog>
+<dialog id="confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p>
+<div class="actions"><button id="confirm-yes" class="primary" value="yes"></button><button value="no">Annuler</button></div></form></dialog>
+</body></html>
