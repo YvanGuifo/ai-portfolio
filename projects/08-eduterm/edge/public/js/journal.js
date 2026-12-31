@@ -101,8 +101,8 @@ export function pauseBefore(event, previous) {
   return previous?.[4] === "\x1b" ? Math.min(idle, 200) : 0;
 }
 
-/** L'invite réaffichée sans nouvelle commande (Entrée à vide) répète le même numéro d'historique. */
-export const isNewCommand = (previous, record) => record.n > 0 && record.n !== previous?.n;
+/** Entrée sur une ligne vide redonne la commande précédente. Un autre shell (« su ») recompte depuis 1 : le numéro ne suffit pas. */
+export const isNewCommand = (previous, record) => record.n > 0 && (record.n !== previous?.n || record.cmd !== previous.cmd);
 
 /** Une frappe produit un ou deux caractères ; un bloc de texte vient d'un collage ou d'un script. */
 /** Une sortie de la page plus courte n'est pas signalée : notification, réglage du son, rechargement. */

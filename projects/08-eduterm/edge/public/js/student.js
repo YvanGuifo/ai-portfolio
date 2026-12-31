@@ -471,7 +471,7 @@ async function hello(message) {
       onOutput: (bytes) => session === s && output(bytes, s),
       onCommand: () => s.ready && sendCommands(s),
     });
-    await s.machine.start(message.start, message.saved.includes("start") ? await startFiles(room, "me") : null);
+    await s.machine.start(message.start, message.saved.includes("start") ? await startFiles(room, "me") : null, !message.graded);
     if (message.events.length) {
       notice("Reprise de ton travail…");
       await s.machine.replay(message.events, {
