@@ -206,8 +206,8 @@ function roster(message) {
       card.shown.textContent = "";
       if (opened === card) history(card);
     }
-    const { online, submitted, hand, unread, last, done, fails, exercises } = student;
-    Object.assign(card, { online, submitted, hand, unread, last, done, fails, exercises });
+    const { online, submitted, hand, unread, asked, last, done, fails, exercises } = student;
+    Object.assign(card, { online, submitted, hand, unread, asked, last, done, fails, exercises });
     card.outside.hidden = student.listed;
     card.graded = student.graded;
     card.extra = student.extra;
@@ -246,7 +246,7 @@ function active({ s, ts }, code = null) {
 
 function hand({ s, hand }) {
   const card = cards.get(s);
-  if (card) card.hand = hand;
+  if (card && card.hand !== hand) Object.assign(card, { hand, asked: null });
   look();
 }
 
@@ -261,7 +261,9 @@ function look() {
     const why = attention(card, now);
     card.raised.hidden = card.lower.hidden = !card.hand;
     card.answer.hidden = card.seen.hidden = !card.unread;
-    const calls = [card.hand && `main levée ${ago(now - card.hand)}`, card.unread && "a répondu à ton message"].filter(Boolean).join(", ");
+    if (card.asked && document.activeElement === card.ask) card.go.focus(); // le bouton disparaît : garder le clavier dans la file
+    card.ask.hidden = !card.hand || Boolean(card.asked);
+    const calls = [card.hand && `main levée ${ago(now - card.hand)}`, card.hand && card.asked === "waiting" && "message envoyé", card.unread && "a répondu à ton message"].filter(Boolean).join(", ");
     setText(card.why, calls ? `${calls}${card.online ? "" : ", déconnecté"}` : why ?? "");
     setText(card.progress, `${why && !card.hand ? `${why}. ` : ""}${card.done} commande${card.done > 1 ? "s" : ""}, dernière activité ${ago(now - card.last)}`);
     card.node.classList.toggle("attention", Boolean(card.hand || card.unread || why));
@@ -341,6 +343,7 @@ function mail({ s, mail }) {
   const card = cards.get(s);
   if (!card) return;
   if (mail.reply) card.unread = true;
+  if (card.hand && mail.ts >= card.hand) card.asked = mail.reply ? "answered" : "waiting";
   if (opened === card) showMail(card, merge(card.mails, [mail]));
   look();
 }
@@ -392,6 +395,7 @@ function createCard({ id, name, matricule, code }) {
     write: el("button", { textContent: "Écrire" }),
     grade: el("button", { textContent: "Noter" }),
     why: el("span", { className: "dim" }),
+    ask: el("button", { textContent: "De quoi s'agit-il ?", ariaLabel: `De quoi s'agit-il ? Demander à ${name}`, title: "Envoie la question à l'étudiant, qui peut y répondre", hidden: true }),
     commands: el("ol", { className: "list" }),
     alerts: el("ul", { className: "list" }),
     subject: el("details", { className: "subject", hidden: true }, el("summary", { textContent: "Sujet reçu et réponses attendues" }), el("div")),
@@ -440,13 +444,13 @@ function createCard({ id, name, matricule, code }) {
       el("p", { className: "dim resume", textContent: `Code de reprise, à redonner s'il est perdu : ${showCode(code)}` }),
     ),
   );
-  const go = el("button", {}, el("strong", { textContent: name }), number(matricule), card.why);
-  go.addEventListener("click", () => {
+  card.go = el("button", {}, el("strong", { textContent: name }), number(matricule), card.why);
+  card.go.addEventListener("click", () => {
     if (opened !== card) return toggle(card);
     markRead(card);
     reveal(card);
   });
-  card.row = el("li", {}, go);
+  card.row = el("li", {}, card.go, card.ask);
   card.node.dataset.student = name;
   $("grid").append(card.node);
   card.term = terminal(card.screen, () => ({ width: card.screen.clientWidth - 12, max: 16 }), { disableStdin: true });
@@ -455,6 +459,7 @@ function createCard({ id, name, matricule, code }) {
   card.control.addEventListener("click", () => setControl(card, !card.controlled));
   card.seen.addEventListener("click", () => markRead(card));
   card.lower.addEventListener("click", () => link.send({ t: "lower", s: id }));
+  card.ask.addEventListener("click", () => link.send({ t: "ask", s: id }));
   card.write.addEventListener("click", () => write(card));
   card.verify.addEventListener("click", () => verify(card));
   card.grade.addEventListener("click", () => review(card));

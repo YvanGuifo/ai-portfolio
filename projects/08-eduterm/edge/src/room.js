@@ -26,6 +26,7 @@ const VISITS_AND_WORKS = `
   CREATE TABLE visits (id INTEGER PRIMARY KEY, student INTEGER, came INTEGER, gone INTEGER);
   CREATE TABLE works (student INTEGER, run INTEGER, kind TEXT, data BLOB, PRIMARY KEY (student, run, kind));`;
 // student NULL : message à toute la classe. `reply` : réponse unique de l'étudiant, `seen` : lue par un enseignant.
+const ASK = "Tu as levé la main : de quoi s'agit-il ?";
 const MESSAGES = "CREATE TABLE messages (id INTEGER PRIMARY KEY, ts INTEGER, student INTEGER, text TEXT, reply TEXT, replied INTEGER, seen INTEGER);";
 // AUTOINCREMENT : le numéro d'un document retiré ne resservira pas.
 const COURSES = `
@@ -1003,6 +1004,7 @@ export class Room extends DurableObject {
         listed: !list || isListed(s),
         online: Boolean(came),
         unread: unread.has(s.id),
+        asked: this.#asked(s.id, s.hand),
         exercises: this.#results(s.id),
         away: this.#present(s.id)?.away?.since ?? null,
         run: run.run,
@@ -1142,6 +1144,20 @@ export class Room extends DurableObject {
     if (next !== hand) this.sql.exec("UPDATE students SET hand = ? WHERE id = ?", next, id);
     this.#toStudent(id, { t: "hand", hand: next });
     this.#toTeachers({ t: "hand", s: id, hand: next });
+  }
+
+  /** Message à un étudiant, ou à toute la classe si `student` est vide. */
+  #say(student, text) {
+    const ts = Date.now();
+    const { id } = this.#one("INSERT INTO messages (ts, student, text) VALUES (?, ?, ?) RETURNING id", ts, student, text);
+    for (const s of this.ctx.getWebSockets(student ? `s${student}` : "student")) this.#send(s, { t: "message", id, ts, text, own: Boolean(student) });
+    if (student) this.#toTeachers({ t: "mail", s: student, mail: { id, ts, text, reply: null, replied: null } });
+  }
+
+  /** L'enseignant a-t-il déjà écrit à cet étudiant depuis qu'il a levé la main ? "waiting" : sans réponse pour l'instant. */
+  #asked(student, hand) {
+    const last = hand && this.#one("SELECT reply FROM messages WHERE student = ? AND ts >= ? ORDER BY id DESC LIMIT 1", student, hand);
+    return last ? (last.reply === null ? "waiting" : "answered") : null;
   }
 
   /** Une seule réponse, et seulement au dernier message individuel : l'étudiant ne peut pas écrire de lui-même. */
@@ -1332,11 +1348,13 @@ export class Room extends DurableObject {
       case "say": {
         const text = cleanMessage(data.text);
         if (!text || (data.s !== null && !student)) return; // jamais à toute la classe par erreur
-        const ts = Date.now();
-        const { id } = this.#one("INSERT INTO messages (ts, student, text) VALUES (?, ?, ?) RETURNING id", ts, student, text);
-        for (const s of this.ctx.getWebSockets(student ? `s${student}` : "student")) this.#send(s, { t: "message", id, ts, text, own: Boolean(student) });
-        if (student) this.#toTeachers({ t: "mail", s: student, mail: { id, ts, text, reply: null, replied: null } });
+        this.#say(student, text);
         this.#send(ws, { t: "said" });
+        break;
+      }
+      case "ask": { // une seule question par main levée, même si deux enseignants cliquent
+        const hand = student && this.#one("SELECT hand FROM students WHERE id = ?", student)?.hand;
+        if (hand && !this.#asked(student, hand)) this.#say(student, ASK);
         break;
       }
       case "read":
