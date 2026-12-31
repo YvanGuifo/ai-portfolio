@@ -86,8 +86,8 @@ try {
   await student.waitForFunction(() => document.getElementById("boot").classList.contains("done"), null, { timeout: 60_000 });
   const wide = (await student.locator(".window").boundingBox()).width;
   await student.click("#course-open");
-  await student.locator("#course-view iframe").waitFor();
-  await student.waitForTimeout(1500); // le lecteur PDF du navigateur n'a pas d'événement observable
+  await student.locator("#course-view .sheet.drawn").waitFor(); // coché « TP noté » : dessiné par EduTerm, en lecture seule
+  assert.equal(await status(student, `/api/rooms/${room}/course/1`), 403);
   const [course, terminal] = [await student.locator("#course").boundingBox(), await student.locator(".window").boundingBox()];
   assert.ok(terminal.width < wide && course.x + course.width <= terminal.x && terminal.x + terminal.width <= 1280, JSON.stringify({ course, terminal }));
   await student.click("#term");
@@ -114,13 +114,15 @@ try {
   await teacher.locator("#c-list li", { hasText: "Mémo" }).getByRole("checkbox").uncheck();
   await teacher.locator("#c-state", { hasText: "Réglage enregistré" }).waitFor();
   await teacher.locator("#c-list li", { hasText: "en ligne" }).getByRole("checkbox").check();
-  await teacher.waitForTimeout(500);
+  await teacher.locator("#c-list li", { hasText: "Copie non bloquée" }).waitFor();
   await teacher.click("#c-close");
   await student.locator("#course-list button").nth(1 - 1).click();
+  await student.locator("#course-view iframe[src$='/course/1']").waitFor(); // décoché : lecteur ordinaire
   await teacher.click("#graded");
   await teacher.click("#go");
   await student.waitForFunction(() => document.querySelectorAll("#course-list button").length === 1);
   assert.equal(await student.locator("#course-view iframe").getAttribute("src"), WEB);
+  assert.equal(await student.locator("#course-sealed").isVisible(), false); // un site extérieur ne peut pas être protégé
   assert.equal(await status(student, `/api/rooms/${room}/course/1`), 404);
   assert.equal(await status(teacher, `/api/rooms/${room}/course/1`), 200);
   await teacher.click("#course-manage");

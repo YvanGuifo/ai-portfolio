@@ -69,6 +69,13 @@ async function exercise(prof, name, exam, variants) {
   }
 }
 const saved = (prof) => prof.locator("#s-state", { hasText: "Sujet enregistré" }).waitFor();
+const copied = (page) => page.locator("#course-view .subject").evaluate((node) => {
+  getSelection().selectAllChildren(node);
+  const refused = !node.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true }));
+  const text = refused ? "" : getSelection().toString();
+  getSelection().removeAllRanges();
+  return text;
+});
 const subject = async (page) => (await page.locator("#course-view .subject").innerText()).trim();
 const received = (page, room, id) => page.evaluate((path) => fetch(path).then((r) => r.json()).then((l) => l.subject), `/api/rooms/${room}/log/${id}`);
 async function until(what, test) {
@@ -118,6 +125,7 @@ try {
   assert.notEqual(first.includes("Crée le fichier"), second.includes("Crée le fichier"), "deux étudiants, deux variantes");
   assert.ok((first + second).includes("<b>x</b>") && !(first + second).includes("{"));
   await alice.screenshot({ path: "e2e/out/sujet-etudiant.png" });
+  assert.ok((await copied(alice)).length > 10); // en séance libre, si
   await alice.reload();
   await booted(alice);
   assert.equal(await subject(alice), first);
@@ -176,6 +184,7 @@ try {
   const exam = [await subject(alice), await subject(bob)];
   assert.notEqual(exam[0].includes("EXAMEN un"), exam[1].includes("EXAMEN un"));
   assert.ok(!exam[0].includes("Fabrique"));
+  assert.equal(await copied(alice), ""); // en TP noté, l'énoncé ne se copie pas
   await booted(alice);
   await alice.screenshot({ path: "e2e/out/sujet-tp-note.png" });
   // Ni la correction de la réserve, ni une machine neuve ne changent un sujet noté.

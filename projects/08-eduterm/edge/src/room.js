@@ -695,7 +695,7 @@ export class Room extends DurableObject {
         part += 1;
       },
     });
-    return { data, type: found.type };
+    return { data, type: found.type, sealed: !teacher && found.exam };
   }
 
   // ------------------------------------------------------------- sujets individualisés

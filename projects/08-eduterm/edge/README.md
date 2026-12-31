@@ -158,7 +158,11 @@ même image, et chaque construction en produit une nouvelle.
 - L'adresse ouverte dans un autre onglet reste inconnue : aucun navigateur ne la donne à une page web. Une sortie n'est pas
   une preuve de fraude (notification, fenêtre ouverte par erreur). Un téléphone ne se voit pas, et un étudiant qui modifie
   sa page peut cacher ses sorties.
-- Les PDF s'affichent avec le lecteur du navigateur. Sans lecteur intégré (souvent sur téléphone), il reste « Ouvrir
+- Un document montré pendant un TP noté est en lecture seule : EduTerm dessine lui-même le PDF, refuse à l'étudiant l'adresse
+  directe du fichier et bloque la copie, le clic droit et l'impression. C'est un frein, pas un verrou : une capture d'écran,
+  une photo ou les outils de développement du navigateur permettent toujours de garder le sujet. Une adresse web n'est pas
+  protégée. Les liens d'un PDF ainsi dessiné ne sont pas cliquables.
+- Hors TP noté, les PDF s'affichent avec le lecteur du navigateur. Sans lecteur intégré (souvent sur téléphone), il reste « Ouvrir
   dans un onglet ». « Réutiliser » les recopie dans une autre séance.
 - Un fichier Markdown ou web est envoyé seul : ses images doivent être en https ou incluses dans le fichier, sinon EduTerm
   prévient l'enseignant. Les formules LaTeX (`$x^2$`) d'un Markdown restent en texte brut : utiliser un PDF.
@@ -174,10 +178,10 @@ même image, et chaque construction en produit une nouvelle.
 - Un ordinateur surchargé peut fausser une relecture : un essai lancé pendant deux autres a donné « écart » sur un travail honnête,
   « conforme » une fois seul. Avant de conclure à une fraude, relancer « Vérifier » sans autre programme lourd.
 - Vérifier un TP demande du temps : 74 s pour 4 127 touches et 136 commandes lors de l'essai.
-- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, Firefox et Safari, les ordinateurs des étudiants.
+- Pas encore essayé : la fin automatique chez Cloudflare (seulement en local), l'envoi d'un PDF chez Cloudflare, une vraie classe, un TP de 2 h en temps réel, les ordinateurs des étudiants. Firefox et Safari : essai par l'enseignant le 31/12/2026, sans problème signalé, avant la lecture seule des documents ; les essais automatiques n'utilisent que Chromium.
 
 ## Licences
 
-v86 (BSD-2-Clause), xterm.js et markdown-it (MIT), polices Gloock, Instrument Sans et JetBrains Mono (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
+v86 (BSD-2-Clause), PDF.js (Apache-2.0), xterm.js et markdown-it (MIT), polices Gloock, Instrument Sans et JetBrains Mono (OFL-1.1). L'image contient Linux, bash, git, BusyBox, les outils GNU et gcc (GPL-2.0 ou GPL-3.0) :
 les notices et l'origine des paquets sont copiées à côté de l'image dans `public/image/`. Les paquets
 Ubuntu y sont listés avec leur version (`ubuntu-packages.json`) ; leurs sources sont sur archive.ubuntu.com.

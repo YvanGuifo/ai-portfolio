@@ -48,10 +48,11 @@ export function setupDocuments(room, isGraded, prefix, subject) {
     remove.addEventListener("click", () => confirm(`Retirer « ${name} » ? Les étudiants ne pourront plus l'ouvrir.`) && change(course, { remove: true }));
     const outside = `Page web, s'ouvre dans un onglet : ce site refuse d'être intégré${subject ? ". En TP noté, chaque lecture comptera comme une sortie de la page" : ""}`;
     const kind = url ? (embed ? "Page web" : outside) : `${type === "text/html" ? "Texte" : "PDF"}, ${Math.ceil(size / 1024).toLocaleString("fr")} Kio`;
+    const open = url && exam ? ". Copie non bloquée pendant le TP noté : envoie plutôt un PDF, un Markdown ou une page" : "";
     return el("li", {},
       el("div", {},
         el("a", { href: url ?? `/api/rooms/${room}/course/${course.id}`, target: "_blank", rel: "noreferrer", textContent: name }),
-        el("div", { className: "dim", textContent: hidden(exam) ? `${kind}. Caché aux étudiants ${isGraded() ? "pendant ce TP noté" : "jusqu'au TP noté"}` : kind })),
+        el("div", { className: "dim", textContent: hidden(exam) ? `${kind}. Caché aux étudiants ${isGraded() ? "pendant ce TP noté" : "jusqu'au TP noté"}${open}` : kind + open })),
       subject ? when : el("label", { className: "tick" }, when, "Pendant le TP noté"), remove);
   }
 

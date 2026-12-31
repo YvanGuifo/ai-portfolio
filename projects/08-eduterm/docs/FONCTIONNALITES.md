@@ -134,6 +134,10 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Cours** : jusqu'à 10 documents par séance, en PDF, Markdown ou web (.html), 20 Mo chacun et 60 Mo en tout, ou une adresse
   https. L'étudiant les lit à côté de son terminal, dans un panneau dont il règle la taille. Un site qui refuse d'être intégré s'ouvre
   dans un onglet. Un Markdown est mis en page à l'envoi, et une page envoyée s'affiche sans aucun script. Pendant un TP noté, seuls les documents autorisés par l'enseignant restent disponibles.
+- **Lecture seule pour le TP noté** : un cours coché « Pendant le TP noté », un document donné comme sujet noté et les
+  exercices d'un TP noté ne se copient pas, ne s'impriment pas et ne se téléchargent pas. L'étudiant les lit seulement dans
+  EduTerm. Une adresse web échappe à cette protection, et l'enseignant en est averti. Une capture d'écran, une photo ou les
+  outils de développement du navigateur restent possibles.
 - **Un document comme sujet**, pour toute la classe et dans les mêmes formats : il s'ouvre seul à côté du terminal, en séance
   libre ou pendant un TP noté. Le sujet d'un TP noté reste caché avant le début et disparaît à la fin. Une adresse web reste
   toutefois ouverte à tous ceux qui la connaissent. Ce document compte dans les 10 de la séance.
@@ -229,7 +233,7 @@ Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, o
 - **Petits écrans** : la barre des sections se replie sous « Menu » et les panneaux s'empilent.
 - **Accessibilité** : contrastes contrôlés par les essais automatiques, repère visible au clavier, annonces pour les
   lecteurs d'écran, et animations coupées si l'appareil le demande. Aucun audit d'accessibilité complet n'a été fait.
-- **Essais** : dans Chromium seulement. Firefox, Safari et une vraie classe restent à essayer.
+- **Essais** : automatiques dans Chromium seulement. Firefox et Safari ont été essayés par l'enseignant le 31/12/2026, sans problème signalé, avant l'ajout de la lecture seule. Une vraie classe reste à essayer.
 
 ## 12. Version serveur (Docker)
 

@@ -197,7 +197,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       $("mode").hidden = $("submit").hidden = $("hand").hidden = $("keep").hidden = true;
       clock(null);
       reader.courses([]);
-      reader.subject([]);
+      reader.subject([], false);
       messages.clear();
       if (state === "supprimée") return notice("Cette séance n'existe plus : l'enseignant l'a supprimée, ou le lien est incorrect.");
       notice("Tu n'es pas inscrit à cette séance, ou l'enseignant a supprimé ton inscription et ton travail. ");
@@ -211,7 +211,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "hand") return hand(message.hand, message.reason);
     if (message.t === "feedback") return feedback(message.feedback);
     if (message.t === "courses") return reader.courses(message.courses);
-    if (message.t === "subject") return reader.subject(message.subject);
+    if (message.t === "subject") return reader.subject(message.subject, Boolean(session?.graded));
     if (message.t === "message") return messages.announce(message);
     if (message.t === "replied") return messages.replied(message);
     if (message.t === "refused") return messages.refused(message.id, message.closed ? "La séance est fermée : ta réponse n'est pas partie. Tu pourras l'envoyer à la réouverture." : undefined);
@@ -265,7 +265,7 @@ async function closed({ title, scene, name, code, starts, until, next, now, feed
   clock(null);
   closeQuiz();
   reader.courses([]);
-  reader.subject([]);
+  reader.subject([], false);
   notice(now < starts
     ? `La séance ouvre le ${moment(starts)}. Laisse cette page ouverte ou reviens avec le même lien : ton terminal s'ouvrira tout seul, et tu reprendras ton travail s'il y en a un.`
     : `La séance est terminée depuis le ${moment(until)}. Ton terminal est arrêté et ton travail est conservé. ${next ? `Prochaine séance le ${moment(next)} : tu continueras ici` : "Si l'enseignant prolonge la séance ou fixe une autre date, tu continueras ici"}, avec le même lien.`);
@@ -296,7 +296,7 @@ async function hello(message) {
   feedback(message.feedback);
   message.messages.forEach(messages.announce);
   reader.courses(message.courses);
-  reader.subject(message.subject);
+  reader.subject(message.subject, Boolean(message.graded));
   if (away) link.send({ t: "away", run: message.run, on: away }); // nouvelle connexion ou nouvelle machine
   clock(message.submitted || message.closing ? null : message.ends, message.now);
   ask(message.run, message.quiz, message.now);

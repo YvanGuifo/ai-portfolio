@@ -55,7 +55,7 @@
 <label class="tick"><input name="exam" type="checkbox">Disponible aussi pendant un TP noté</label>
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
-<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p></dialog>
+<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression. Une adresse web échappe à cette protection. Une capture d'écran ou une photo restent possibles.</p></dialog>
 <dialog id="subject" aria-labelledby="s-title"><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
 <p>Donne un document à toute la classe, des exercices différents à chacun, ou les deux.</p>
 <section class="part" aria-labelledby="d-title"><h3 id="d-title">Un document pour toute la classe</h3>
@@ -67,7 +67,7 @@
 <label>Quand le montrer<select name="exam"><option value="1">Pendant un TP noté</option><option value="0">En séance libre</option></select></label>
 <p id="d-state" role="status"></p><p id="d-error" class="error" role="alert"></p>
 <button id="d-add" class="primary">Ajouter ce document</button></form>
-<p class="dim">N'y mets pas le corrigé : l'étudiant reçoit le fichier entier. EduTerm cache le document avant le TP noté, mais une adresse web reste ouverte à tous ceux qui la connaissent.</p></section>
+<p class="dim">N'y mets pas le corrigé : l'étudiant reçoit le fichier entier. EduTerm cache le document avant le TP noté, mais une adresse web reste ouverte à tous ceux qui la connaissent.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression. Une adresse web échappe à cette protection. Une capture d'écran ou une photo restent possibles.</p></section>
 <form id="s-form" class="part" novalidate><h3>Des exercices différents pour chacun</h3>
 <p>Chaque étudiant reçoit une variante de chaque exercice, avec ses propres valeurs. Les variantes sont réparties également dans la classe.</p>
 <details><summary>Écrire des valeurs qui changent</summary><p>Dans un énoncé ou une réponse, <code>{port:8000-8999}</code> tire un nombre et <code>{fruit:pomme|poire|cerise}</code> un mot. Ensuite, <code>{port}</code> répète la même valeur dans la même variante. Les accolades du shell, comme <code>${HOME}</code> ou <code>{1..5}</code>, restent telles quelles.</p></details>

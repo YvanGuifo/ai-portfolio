@@ -135,6 +135,15 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 #course-view { flex: 1; min-height: max(24rem, 100vh - 16rem); overflow: hidden; }
 #course-view iframe { display: block; width: 100%; height: 100%; border: 1px solid var(--line); background: #fff; }
 #course-view > p { padding: 1.25rem 0; }
+.sealed { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+@media print { .sealed { display: none !important; } }
+#course-view { position: relative; }
+.pdf { position: absolute; inset: 0; display: flex; flex-direction: column; gap: .5rem; } /* hors du flux : le panneau garde sa hauteur, les pages défilent */
+.pdf .actions { align-items: center; }
+.pages { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); background: var(--line); }
+.sheet { position: relative; width: calc(100% * var(--zoom, 1)); margin-bottom: .5rem; overflow: hidden; background: #fff; }
+.sheet canvas { display: block; width: 100%; height: 100%; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #course-view .subject { position: relative; height: 100%; padding: 0 1rem 1rem 0; overflow: auto; }
 .clock { text-align: right; line-height: 1.1; }
 .clock span { display: block; font-size: .875rem; color: var(--dim); }
