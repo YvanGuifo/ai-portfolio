@@ -11,6 +11,14 @@ const files = {
   "node_modules/@xterm/xterm/LICENSE": "xterm/LICENSE",
   "node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs": "markdown-it/markdown-it.mjs",
   "node_modules/markdown-it/LICENSE": "markdown-it/LICENSE",
+  // Version « legacy » de PDF.js : elle accepte des navigateurs plus anciens.
+  "node_modules/pdfjs-dist/legacy/build/pdf.min.mjs": "pdfjs/pdf.min.mjs",
+  "node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs": "pdfjs/pdf.worker.min.mjs",
+  "node_modules/pdfjs-dist/cmaps": "pdfjs/cmaps",
+  "node_modules/pdfjs-dist/iccs": "pdfjs/iccs",
+  "node_modules/pdfjs-dist/standard_fonts": "pdfjs/standard_fonts",
+  "node_modules/pdfjs-dist/wasm": "pdfjs/wasm",
+  "node_modules/pdfjs-dist/LICENSE": "pdfjs/LICENSE",
   "node_modules/@fontsource/gloock/files/gloock-latin-400-normal.woff2": "fonts/gloock.woff2",
   "node_modules/@fontsource/gloock/LICENSE": "fonts/gloock-LICENSE",
   "node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2": "fonts/instrument-sans.woff2",
@@ -21,6 +29,6 @@ const files = {
 for (const [from, to] of Object.entries(files)) {
   const dest = new URL(`public/vendor/${to}`, root);
   await mkdir(new URL(".", dest), { recursive: true });
-  await cp(new URL(from, root), dest);
+  await cp(new URL(from, root), dest, { recursive: true });
 }
 console.log("Bibliothèques copiées dans public/vendor");

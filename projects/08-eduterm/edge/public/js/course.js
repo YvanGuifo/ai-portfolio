@@ -39,6 +39,15 @@ export const PAGE_POLICY = [
   "img-src data: https:", "font-src data: https:", "media-src data: https:", "frame-ancestors 'self'",
 ].join("; ");
 
+/** Même page pendant un TP noté : aucun script non plus, mais EduTerm peut y bloquer la copie. Safari exige allow-scripts pour cela. */
+export const SEALED_POLICY = `${PAGE_POLICY.replace("sandbox", "sandbox allow-same-origin allow-scripts")}; script-src 'none'`;
+
+/**
+ * Un étudiant lit un document de TP noté dans EduTerm, pas à son adresse directe. `dest` : en-tête Sec-Fetch-Dest, absent
+ * des anciens navigateurs, qu'on laisse lire plutôt que de les priver du sujet.
+ */
+export const readsInside = (type, dest, fromApp) => (type === HTML ? !dest || dest === "iframe" : fromApp);
+
 /** Ce que cette politique, ou l'envoi d'un seul fichier, enlève à la page : à dire à l'enseignant. */
 export function losses(html) {
   const images = html.match(/<img\b[^>]*?\ssrc\s*=\s*["']?(?!https:|data:|["'\s>])/gi)?.length ?? 0;

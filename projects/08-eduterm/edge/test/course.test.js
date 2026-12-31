@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import MarkdownIt from "markdown-it";
-import { PAGE_POLICY, cleanName, cleanUrl, fileType, framable, isPdf, losses, markdownPage } from "../public/js/course.js";
+import { PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, fileType, framable, isPdf, losses, markdownPage, readsInside } from "../public/js/course.js";
 
 test("seules les adresses https d'un autre site sont acceptées", () => {
   assert.equal(cleanUrl(" https://exemple.fr/cours?p=2#a ", "eduterm.dev"), "https://exemple.fr/cours?p=2#a");
@@ -53,4 +53,18 @@ test("ce qui manquera à la page est annoncé, et la page ne peut rien exécuter
   assert.match(losses("<script>1</script>")[0], /scripts/);
   assert.match(PAGE_POLICY, /^sandbox /);
   assert.doesNotMatch(PAGE_POLICY, /allow-scripts|allow-same-origin|script-src/);
+});
+
+test("un document de TP noté se lit dans EduTerm, pas à son adresse directe", () => {
+  assert.equal(readsInside("text/html", "iframe", false), true);
+  assert.equal(readsInside("text/html", null, false), true, "ancien navigateur");
+  assert.equal(readsInside("text/html", "document", false), false);
+  assert.equal(readsInside("application/pdf", "empty", true), true);
+  for (const dest of ["document", "iframe", null]) assert.equal(readsInside("application/pdf", dest, false), false, String(dest));
+});
+
+test("une page de TP noté n'a jamais de script, même si EduTerm accède à son cadre", () => {
+  assert.match(SEALED_POLICY, /^sandbox allow-same-origin allow-scripts allow-popups /);
+  assert.ok(SEALED_POLICY.endsWith("script-src 'none'"));
+  assert.ok(!PAGE_POLICY.includes("allow-same-origin"));
 });

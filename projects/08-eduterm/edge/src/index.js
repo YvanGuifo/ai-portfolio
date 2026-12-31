@@ -1,7 +1,7 @@
 // Point d'entrée du relais : comptes de séance (cookies) et aiguillage vers la classe concernée.
 import { cleanLogin, validProof } from "../public/js/account.js";
 import { MAX_LIST, checkClass } from "../public/js/classlist.js";
-import { HTML, MAX_FILE, PAGE_POLICY, cleanName, cleanUrl, framable, isPdf } from "../public/js/course.js";
+import { HTML, MAX_FILE, PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, framable, isPdf, readsInside } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { cleanCode, cleanDates, validKeep, validMinutes, validScene, validStart } from "../public/js/journal.js";
 import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
@@ -183,12 +183,16 @@ export default {
 
     if (action === "course" && student) {
       if (request.method === "GET") {
-        const { data, type, status } = await target.course(teacherToken, readCookie(request, `s_${room}`), Number(student));
+        const { data, type, sealed, status } = await target.course(teacherToken, readCookie(request, `s_${room}`), Number(student));
         if (!data) return json({ error: "document indisponible" }, status);
+        if (sealed && !readsInside(type, request.headers.get("Sec-Fetch-Dest"), request.headers.get("X-Requested-With") === "eduterm")) {
+          await data.cancel();
+          return json({ error: "ce document de TP noté se lit seulement dans EduTerm" }, 403);
+        }
         return new Response(data, {
           headers: {
             "Content-Type": type ?? "application/pdf", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": type === HTML ? PAGE_POLICY : "frame-ancestors 'self'", "Cache-Control": "private, no-store",
+            "Content-Security-Policy": type === HTML ? (sealed ? SEALED_POLICY : PAGE_POLICY) : "frame-ancestors 'self'", "Cache-Control": "private, no-store",
           },
         });
       }
