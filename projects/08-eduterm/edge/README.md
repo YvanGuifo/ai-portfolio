@@ -94,12 +94,14 @@ node e2e/liste.mjs               # liste de la classe : import CSV, entrées ref
 node e2e/exercices.mjs           # exercices vérifiés : indices, avancée de la classe, résultats forgés, TP noté
 node e2e/explique.mjs            # questions à la remise : brouillon, collage, temps limité, lecture, export
 node e2e/horaire.mjs             # fin de séance, prolongation, TP noté à cheval, réouverture à une autre date
+node e2e/dates.mjs               # dates récurrentes : semestre en une fois, ouverture automatique, prolongation jusqu'à la date suivante
 node e2e/decors.mjs              # cinq décors, changés en direct, contraste mesuré sur l'image, trois largeurs
 node e2e/temps.mjs               # temps majoré : une fin par étudiant, remise automatique, prolongation
 node e2e/sujets.mjs              # sujets individualisés : tirage, réponses cachées, TP noté, séance suivante
 node e2e/document.mjs            # document donné comme sujet : Markdown, page web, PDF (Chromium complet requis)
 node e2e/lecteur.mjs             # lecteur de TP : frise, vitesse, déplacement, exploration
 node e2e/messages.mjs            # réponse unique à un message individuel : direct, coupure, envois forgés, export
+node e2e/retours.mjs             # retour à l'étudiant, blocages communs, motif d'un appel
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```

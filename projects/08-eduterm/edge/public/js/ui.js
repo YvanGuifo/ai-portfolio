@@ -1,5 +1,6 @@
 import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { SIZE } from "./config.js";
+import { ZONES, number } from "./grades.js";
 import { exerciseTitle } from "./subject.js";
 
 export const $ = (id) => document.getElementById(id);
@@ -80,6 +81,24 @@ export function quizView({ questions, answers, pasted }) {
       el("p", { className: "text answer", textContent: answers[i] || "Pas de réponse." }),
       pasted[i] ? el("p", { className: "badge warn", textContent: "Contient du texte collé" }) : "",
       el("p", { className: "dim", textContent: `À chercher : ${hint}` })));
+}
+
+/** Retour sur un TP noté : la grille remplie, partie par partie, et ce qui est attendu au niveau suivant. */
+export function feedbackView({ comment, criteria, livrable, comprehension }) {
+  const parts = { livrable, comprehension };
+  return [
+    comment ? el("p", { className: "text" }, el("strong", { textContent: "Commentaire : " }), comment) : "",
+    ...Object.entries(ZONES).flatMap(([zone, name]) => {
+      const list = criteria.filter((c) => c.zone === zone);
+      return list.length ? [
+        el("h3", { textContent: `${name} : ${number(parts[zone].points)} / ${number(parts[zone].max)}` }),
+        el("ul", {}, ...list.map((c) => el("li", {},
+          el("strong", { textContent: `${c.name}, niveau ${c.level} sur 3` }),
+          el("p", { textContent: c.text }),
+          c.next ? el("p", { className: "dim", textContent: `Niveau suivant : ${c.next}` }) : ""))),
+      ] : [];
+    }),
+  ];
 }
 
 /** Décor de la page : le nom vient d'une liste fixe, et le style fait le reste. */

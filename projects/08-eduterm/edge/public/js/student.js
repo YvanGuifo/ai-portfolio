@@ -1,9 +1,10 @@
 import { gzip } from "./archive.js";
-import { AWAY_MS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
+import { AWAY_MS, REASONS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupMessages } from "./messages.js";
+import { number } from "./grades.js";
 import { setupReader } from "./reader.js";
-import { $, connect, countdown, el, setScene, showState, terminal } from "./ui.js";
+import { $, connect, countdown, el, feedbackView, setScene, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
@@ -126,12 +127,36 @@ const hour = (ts) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit",
 
 // Affiché seulement quand le relais l'a confirmé : l'étudiant ne doit pas attendre pour rien.
 let raised = false;
-function hand(ts) {
+const why = $("why");
+for (const [value, textContent] of Object.entries(REASONS)) why.kind.append(el("option", { value, textContent }));
+function hand(ts, reason) {
+  if (!ts || (!raised && !reason)) {
+    why.reset();
+    why.querySelector(".error").textContent = "";
+  }
   raised = Boolean(ts);
   $("hand").hidden = false;
   $("hand").textContent = raised ? "Baisser la main" : "Appeler l'enseignant";
   $("raised").hidden = !raised;
-  $("raised").textContent = raised ? `Main levée à ${hour(ts)}. Ton appel est transmis à l'enseignant, continue en attendant.` : "";
+  $("raised").textContent = raised ? `Main levée à ${hour(ts)}. Ton appel est transmis à l'enseignant, continue en attendant.${reason ? ` Motif\u00a0: ${REASONS[reason.kind]}${reason.text ? `, « ${reason.text} »` : ""}.` : ""}` : "";
+  const typing = why.contains(document.activeElement);
+  why.hidden = !raised || Boolean(reason);
+  if (typing && why.hidden) term.focus();
+}
+why.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const sent = link.send({ t: "why", kind: why.kind.value, text: why.text.value });
+  why.querySelector(".error").textContent = sent ? "" : "Connexion coupée : ton motif n'est pas parti. Réessaie dans un instant.";
+});
+
+/** Grille remplie et commentaire de l'enseignant. Déplié d'office quand la séance est fermée : il n'y a rien d'autre à faire. */
+let returned = null;
+function feedback(data) {
+  if (data?.ts === returned) return;
+  returned = data?.ts ?? null;
+  $("feedback").replaceChildren(...(data
+    ? [el("details", { open: suspended }, el("summary", { textContent: `Retour de ton enseignant : ${number(data.total)} / ${number(data.max)}, reçu le ${moment(data.ts)}` }), ...feedbackView(data))]
+    : []));
 }
 $("hand").addEventListener("click", () => {
   if (link.send({ t: "hand", on: !raised })) return term.focus();
@@ -181,7 +206,8 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "hello") return hello(message);
     if (message.t === "scene") return void setScene(message.scene);
     if (message.t === "closed") return closed(message);
-    if (message.t === "hand") return hand(message.hand);
+    if (message.t === "hand") return hand(message.hand, message.reason);
+    if (message.t === "feedback") return feedback(message.feedback);
     if (message.t === "courses") return reader.courses(message.courses);
     if (message.t === "subject") return reader.subject(message.subject);
     if (message.t === "message") return messages.announce(message);
@@ -213,7 +239,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
 const moment = (ts) => new Date(ts).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 /** Séance pas encore ouverte, ou finie. La page reste connectée : le relais la rouvrira sans rechargement. */
-async function closed({ title, scene, name, code, starts, until, now }) {
+async function closed({ title, scene, name, code, starts, until, next, now, feedback: given }) {
   if (!session?.ready) session = null; // arrête un démarrage en cours : il reprendra à l'ouverture
   const s = session;
   const first = !suspended;
@@ -223,7 +249,8 @@ async function closed({ title, scene, name, code, starts, until, now }) {
   $("name").textContent = name;
   $("code").textContent = showCode(code);
   $("keep").hidden = false;
-  $("mode").hidden = $("submit").hidden = $("hand").hidden = $("raised").hidden = $("control").hidden = $("keep-now").hidden = true;
+  $("mode").hidden = $("submit").hidden = $("hand").hidden = $("raised").hidden = why.hidden = $("control").hidden = $("keep-now").hidden = true;
+  feedback(given);
   document.querySelector(".desk").hidden = !s;
   document.querySelector(".desk").classList.toggle("closed", Boolean(s));
   clock(null);
@@ -232,7 +259,7 @@ async function closed({ title, scene, name, code, starts, until, now }) {
   reader.subject([]);
   notice(now < starts
     ? `La séance ouvre le ${moment(starts)}. Laisse cette page ouverte ou reviens avec le même lien : ton terminal s'ouvrira tout seul, et tu reprendras ton travail s'il y en a un.`
-    : `La séance est terminée depuis le ${moment(until)}. Ton terminal est arrêté et ton travail est conservé. Si l'enseignant prolonge la séance ou fixe une autre date, tu continueras ici, avec le même lien.`);
+    : `La séance est terminée depuis le ${moment(until)}. Ton terminal est arrêté et ton travail est conservé. ${next ? `Prochaine séance le ${moment(next)} : tu continueras ici` : "Si l'enseignant prolonge la séance ou fixe une autre date, tu continueras ici"}, avec le même lien.`);
   if (!first || !s || s.done) return;
   flushKeys();
   sendCommands(s);
@@ -255,7 +282,8 @@ async function hello(message) {
   $("code").textContent = showCode(message.code);
   $("submit").hidden = !message.graded || message.submitted;
   $("control").hidden = !message.control;
-  hand(message.hand);
+  hand(message.hand, message.reason);
+  feedback(message.feedback);
   message.messages.forEach(messages.announce);
   reader.courses(message.courses);
   reader.subject(message.subject);

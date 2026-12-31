@@ -14,10 +14,12 @@
 <p id="notice" class="banner" role="status">Chargement de Linux…</p>
 <p id="warning" class="banner urgent" role="alert" hidden></p>
 <p id="raised" class="banner" role="status" hidden></p>
+<form id="why" class="banner" hidden><label>Motif, facultatif, une seule fois par appel<select name="kind" required><option value="">Choisis un motif</option></select></label><label>Précision, facultative, 200 caractères au plus<input name="text" maxlength="200" autocomplete="off"></label><button>Envoyer le motif</button><p class="error" role="alert"></p></form>
 <ul id="messages" aria-live="polite" aria-label="Messages de l'enseignant"></ul>
+<div id="feedback" aria-live="polite"></div>
 <form id="quiz" aria-labelledby="q-title" hidden><h2 id="q-title" tabindex="-1">Explique ton travail</h2>
 <p>Ton TP est rendu et ne change plus. Réponds en quelques phrases, avec tes mots. À la fin du temps, tes réponses partent toutes seules.</p>
 <ol id="q-list"></ol><p id="q-state" class="dim" role="status"></p><button class="primary">Envoyer mes réponses</button></form>
 <div class="desk"><section id="course" aria-label="Cours" hidden><a id="course-tab" class="button" target="_blank" rel="noreferrer">Ouvrir dans un onglet</a><div id="course-view"></div></section>
 <div class="window"><div id="term" class="term"></div><div id="boot"><progress id="load" max="1" aria-label="Chargement de Linux"></progress></div></div></div>
-<p class="dim">Ton écran, tes touches, tes fichiers, tes réponses, les cours que tu ouvres et tes sorties de cette page sont transmis à l'enseignant pendant la séance. Ce que tu fais ailleurs ne l'est pas.</p></main></body></html>
+<p class="dim">Ton écran, tes touches, tes fichiers, tes réponses, le motif de tes appels, les cours que tu ouvres et tes sorties de cette page sont transmis à l'enseignant pendant la séance. Ce que tu fais ailleurs ne l'est pas.</p></main></body></html>

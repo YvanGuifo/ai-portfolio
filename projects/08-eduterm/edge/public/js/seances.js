@@ -1,5 +1,5 @@
 import { prove } from "./account.js";
-import { SCENES, eraseTime, sessionState, validMinutes } from "./journal.js";
+import { MAX_DATES, SCENES, eraseTime, repeats, sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
 
 const form = $("edit").querySelector("form");
@@ -17,6 +17,7 @@ let origin = null; // séance ou modèle dont la nouvelle séance reprend les co
 const format = (ts, options) => new Date(ts).toLocaleString("fr-FR", options);
 const hour = (ts) => format(ts, { hour: "2-digit", minute: "2-digit" });
 const day = (ts) => format(ts, { day: "numeric", month: "long", year: "numeric" });
+const long = (ts) => format(ts, { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
 /** Valeur d'un champ date et heure, dans le fuseau de l'enseignant. */
 const local = (ts) => new Date(ts - new Date(ts).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -132,6 +133,7 @@ function row(room, state) {
   const facts = [
     state !== "planned" || room.students ? plural(room.students, "étudiant") : "Personne n'a encore rejoint",
     state === "current" && `${room.online} en ligne`,
+    room.later.length > 0 && (state === "past" ? `prochaine date : ${long(room.later[0][0])}` : `puis ${plural(room.later.length, "autre")} date${room.later.length > 1 ? "s" : ""}, jusqu'au ${day(room.later.at(-1)[0])}`),
     room.dates > 0 && `déjà tenue à ${plural(room.dates, "autre")} date${room.dates > 1 ? "s" : ""}`,
     room.submitted > 0 && `${plural(room.submitted, "travail").replace("travails", "travaux")} remis`,
   ].filter(Boolean);
@@ -181,15 +183,65 @@ function edit(room, source = null, next = false, again = false) {
   form.model.checked = Boolean(room?.model);
   form.title.value = known?.title ?? "";
   form.scene.value = known?.scene ?? "massif";
-  form.starts.value = local(again ? nextWeek(room) : room?.starts ?? Date.now());
+  later = (room?.later ?? []).map(([from, to]) => [from, Math.round((to - from) / 60_000)]);
+  const first = again && room.starts <= Date.now() + shift ? later.shift()?.[0] ?? nextWeek(room) : room?.starts ?? Date.now(); // déjà prévue : c'est elle qu'on avance ou recule
+  form.starts.value = begins = local(first);
   form.minutes.value = known?.until ? Math.round((known.until - known.starts) / 60_000) : 120;
+  $("dates-label").textContent = "Jusqu'au";
   form.keep.value = room?.keep ?? ""; // jamais repris sans le dire : il efface des données
+  listDates();
   end();
   $("edit").showModal();
 }
 
+let later = []; // autres dates de la séance : [début, minutes]
+let begins = ""; // début affiché, avant sa dernière modification
+function listDates() {
+  $("dates-list").replaceChildren(...later.map((date) => {
+    const remove = button("Retirer", () => {
+      later = later.filter((d) => d !== date);
+      listDates();
+      end();
+      $("dates-add").focus();
+    });
+    remove.type = "button";
+    remove.ariaLabel = `Retirer le ${long(date[0])}`;
+    return el("li", {}, long(date[0]), remove);
+  }));
+  $("dates-state").textContent = later.length ? `${plural(later.length, "autre")} date${later.length > 1 ? "s" : ""}. Retire les jours fériés et les vacances.` : "";
+}
+/** Ajoute les dates du formulaire. Faux si rien n'a pu être ajouté. */
+function addDates() {
+  const starts = Date.parse(form.starts.value);
+  const known = new Set(later.map(([from]) => from));
+  const found = starts && validMinutes(form.minutes.valueAsNumber) ? repeats(starts, Number(form.weeks.value), form.last.value).filter((from) => !known.has(from)) : [];
+  if (!found.length || later.length + found.length > MAX_DATES) {
+    $("dates-state").textContent = found.length ? `${MAX_DATES} autres dates au plus.` : "Aucune date à ajouter : indique un jour après la première séance, et sa durée.";
+    return false;
+  }
+  later = [...later, ...found.map((from) => [from, form.minutes.valueAsNumber])].sort((a, b) => a[0] - b[0]);
+  form.last.value = "";
+  listDates();
+  end();
+  return true;
+}
+$("dates-add").addEventListener("click", addDates);
+form.weeks.addEventListener("change", () => ($("dates-label").textContent = form.weeks.value === "0" ? "Le" : "Jusqu'au"));
+// Changer l'heure ou la durée de la première séance change aussi celles qui lui ressemblaient.
+form.starts.addEventListener("change", () => {
+  const [before, after] = [begins.slice(11), form.starts.value.slice(11)];
+  if (!after) return;
+  begins = form.starts.value;
+  later = later.map(([from, minutes]) => (local(from).slice(11) === before ? [Date.parse(`${local(from).slice(0, 11)}${after}`), minutes] : [from, minutes]));
+  listDates();
+});
+form.minutes.addEventListener("change", () => {
+  if (validMinutes(form.minutes.valueAsNumber)) later = later.map(([from]) => [from, form.minutes.valueAsNumber]);
+});
+
 function end() {
   const model = form.model.checked;
+  $("dates").hidden = model;
   $("edit-start").hidden = $("edit-keep").hidden = $("edit-end").hidden = $("edit-erase").hidden = model;
   const stops = edited && !edited.model && sessionState(edited, Date.now() + shift) === "current" && Date.parse(form.starts.value) > Date.now() + shift;
   $("edit-from").textContent = reopens
@@ -203,7 +255,8 @@ function end() {
   $("edit-end").textContent = starts && validMinutes(minutes)
     ? `À la fin, les terminaux s'arrêtent et les travaux sont conservés. Fin : ${format(starts + minutes * 60_000, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`
     : "Indique un début et une durée entre 1 et 480 minutes.";
-  const erase = starts && validMinutes(minutes) && eraseTime(starts + minutes * 60_000, Number(form.keep.value), Date.now() + shift);
+  const [last, lasts] = later.at(-1) ?? [starts, minutes];
+  const erase = starts && validMinutes(minutes) && eraseTime(last + lasts * 60_000, Number(form.keep.value), Date.now() + shift);
   $("edit-erase").textContent = erase
     ? `Le ${day(erase)}, la séance, les travaux et les notes seront effacés sans autre avertissement. Exporte avant ce que tu veux garder.`
     : "Rien ne s'effacera tout seul.";
@@ -295,7 +348,8 @@ form.addEventListener("input", end);
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   error.textContent = "";
-  const data = { title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null, scene: form.scene.value };
+  if (form.last.value && !form.model.checked && !addDates()) return form.last.focus(); // dates choisies, mais « Ajouter » oublié
+  const data = { later: form.model.checked ? [] : later, title: form.title.value, starts: Date.parse(form.starts.value), minutes: form.minutes.valueAsNumber, keep: Number(form.keep.value) || null, scene: form.scene.value };
   try {
     if (edited) await post(`/api/rooms/${edited.id}/plan`, data);
     else await post("/api/rooms", { ...data, from: origin?.id ?? null, model: form.model.checked, follow: follows });

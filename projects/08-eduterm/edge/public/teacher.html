@@ -19,7 +19,8 @@
 </div>
 <p id="export-state" class="dim" role="status"></p><p id="notes-state" class="error" role="alert"></p>
 <div id="model-note" hidden><h2>Prépare ton modèle.</h2><p>Ajoute les cours et le sujet, puis règle la grille dans « Notes et grille ». Chaque séance créée à partir de ce modèle en reçoit une copie : changer le modèle ensuite ne touche pas les séances déjà créées.</p></div><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel, puis les réponses à tes messages. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
-<section id="progress" aria-labelledby="progress-title" hidden><h2 id="progress-title">Exercices réussis</h2><ul id="progress-list"></ul></section>
+<section id="blocks" class="solved" aria-labelledby="blocks-title" hidden><h2 id="blocks-title">Blocages communs</h2><ul id="blocks-list"></ul><p class="dim">Étudiants en ligne dont le dernier essai de cette commande a échoué, depuis 10 minutes au plus. Affiché à partir de 3, sans nom.</p></section>
+<section id="progress" class="solved" aria-labelledby="progress-title" hidden><h2 id="progress-title">Exercices réussis</h2><ul id="progress-list"></ul></section>
 <div class="choice" role="group" aria-label="Affichage de la classe" hidden><button id="view-list" type="button" aria-pressed="true">Liste</button><button id="view-screens" type="button" aria-pressed="false">Écrans</button></div>
 <div id="grid" class="list-view"><div class="line head" aria-hidden="true" hidden><span>Étudiant</span><span>Exercices</span><span>Dernière commande</span><span>Activité</span></div></div></main>
 <dialog id="start" aria-labelledby="start-title"><form method="dialog">
@@ -87,7 +88,7 @@ bash script.sh | grep -q Bonjour =&gt; Ton script doit afficher Bonjour</pre>
 </form></dialog>
 <dialog id="remove" aria-labelledby="r-title"><form>
 <h2 id="r-title"></h2>
-<p>Son nom, son matricule, son sujet, sa présence, ses touches, ses commandes, ses fichiers remis, les messages que tu lui as écrits et ses réponses, sa note et ton commentaire seront effacés de cette séance.</p>
+<p>Son nom, son matricule, son sujet, sa présence, ses touches, ses commandes, ses fichiers remis, les messages que tu lui as écrits et ses réponses, sa note, ton commentaire et le retour envoyé seront effacés de cette séance.</p>
 <p>C'est définitif. Si cette personne est connectée, son terminal s'arrêtera aussitôt. Elle pourra revenir avec le lien de la classe, comme un nouvel étudiant.</p>
 <label class="tick"><input type="checkbox" required>J'ai exporté ce que je veux garder</label>
 <p class="dim">Cloudflare, qui héberge EduTerm, garde encore de quoi restaurer ces données pendant 30 jours.</p>
@@ -110,14 +111,20 @@ bash script.sh | grep -q Bonjour =&gt; Ton script doit afficher Bonjour</pre>
 <div><p id="m-problem" class="error" role="alert"></p><form id="mark" hidden>
 <p class="big" id="m-total" role="status"></p><p id="m-zones" class="dim"></p>
 <div id="m-criteria"></div>
-<label>Commentaire, visible par toi seul<textarea name="comment" rows="3" maxlength="1000"></textarea></label>
+<label>Commentaire, que l'étudiant lira si tu lui envoies ton retour<textarea name="comment" rows="3" maxlength="1000"></textarea></label>
 <p id="m-state" role="status"></p>
-<div class="actions"><button id="m-retry" type="button" class="primary" hidden>Réessayer</button><button id="m-next" type="button">Étudiant suivant</button><button id="m-clear" type="button">Effacer la note</button></div>
+<div class="actions"><button id="m-retry" type="button" class="primary" hidden>Réessayer</button><button id="m-send" type="button">Envoyer le retour</button><button id="m-next" type="button">Étudiant suivant</button><button id="m-clear" type="button">Effacer la note</button></div>
 </form></div></div></dialog>
-<dialog id="notes" aria-labelledby="t-title"><div class="card-head"><h2 id="t-title">Notes</h2><span class="grow"></span><button id="t-grid">Modifier la grille</button><button id="t-save" class="primary">Exporter en CSV</button><button id="t-close">Fermer</button></div>
+<dialog id="send" aria-labelledby="f-title"><form>
+<h2 id="f-title">Envoyer les retours</h2>
+<p id="f-note">Chaque étudiant coché recevra sa note, sa grille remplie et le commentaire affiché ici. Relis-les : un retour lu ne se reprend pas, mais un nouvel envoi le remplace.</p>
+<ul id="f-list"></ul><p id="f-skip" class="dim"></p><p class="error" role="alert"></p>
+<div class="actions"><button class="primary">Envoyer</button><button id="f-close" type="button">Annuler</button></div>
+</form></dialog>
+<dialog id="notes" aria-labelledby="t-title"><div class="card-head"><h2 id="t-title">Notes</h2><span class="grow"></span><button id="t-send">Envoyer les retours</button><button id="t-grid">Modifier la grille</button><button id="t-save" class="primary">Exporter en CSV</button><button id="t-close">Fermer</button></div>
 <p id="t-stats"></p>
 <div class="table"><table><thead><tr id="t-head"></tr></thead><tbody id="t-rows"></tbody></table></div>
-<p class="dim">Une seule note par étudiant et par séance. Les étudiants ne voient ni leur note, ni ton commentaire. Le matricule est déclaré par l'étudiant : contrôle-le avant de reporter les notes.</p></dialog>
+<p class="dim">Une seule note par étudiant et par séance. Un étudiant ne voit sa note, sa grille et ton commentaire que si tu lui envoies son retour. Le matricule est déclaré par l'étudiant : contrôle-le avant de reporter les notes.</p></dialog>
 <dialog id="grid-edit" aria-labelledby="g-title"><form>
 <h2 id="g-title">Grille de notation</h2>
 <p class="dim">Chaque critère reçoit un niveau de 0 à 3 et vaut points × niveau / 3. Changer la grille recalcule les notes déjà données. Elle sera proposée pour tes prochaines séances.</p>

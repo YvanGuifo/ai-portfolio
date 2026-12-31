@@ -279,3 +279,81 @@ export function sessionState({ starts, until, graded, online }, now) {
   if (!until) return online || now < starts + 7_200_000 ? "current" : "past";
   return now < until ? "current" : "past";
 }
+
+/** Motifs proposés à l'étudiant qui lève la main. */
+export const REASONS = { bloque: "Je suis bloqué", sujet: "Question sur le sujet", technique: "Problème technique", fini: "J'ai terminé" };
+export const MAX_REASON = 200;
+/** Motif nettoyé, ou null s'il est invalide. La précision `text` est facultative. */
+export function cleanReason({ kind, text = "" }) {
+  if (typeof kind !== "string" || !Object.hasOwn(REASONS, kind) || typeof text !== "string" || text.trim().length > MAX_REASON) return null;
+  return { kind, text: text.trim() };
+}
+
+const BLOCK_MS = 600_000; // un échec plus ancien ne dit plus où en est l'étudiant
+const MIN_BLOCKED = 3; // en dessous, on pourrait deviner de qui il s'agit
+const NO_PROGRAM = new Set(["if", "then", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "function", "select", "test", "exit", "return", "true", "false"]);
+const ONE_IS_NO = new Set(["grep", "egrep", "fgrep", "zgrep", "diff", "cmp"]); // code 1 : rien trouvé, ou fichiers différents
+
+/** Programme dont vient le code de sortie d'une commande, ou "" quand on ne peut pas le dire. */
+export function program(cmd) {
+  if (cmd.length > 500) return "";
+  const line = cmd.includes("<<") ? cmd.split("\n")[0] : cmd;
+  const bare = line.replace(/\\./g, "?").replace(/'[^']*'|"[^"]*"/g, "?");
+  if (/&&|\|\||[()!`]/.test(bare)) return "";
+  const last = bare.split(/[|;\n]/).map((part) => part.trim()).filter(Boolean).at(-1) ?? "";
+  const word = last.split(/\s+/).find((w) => !/^\w+=/.test(w)) ?? "";
+  const name = word.split("/").at(-1);
+  return /^[\w.+-]{1,40}$/.test(name) && !NO_PROGRAM.has(name) ? name : "";
+}
+
+/** Programmes sur lesquels un étudiant bloque : ceux dont le dernier usage a échoué. */
+export function addBlock(blocks, { cmd, code, ts }) {
+  const name = program(cmd);
+  if (!name || code === 130 || code === 148) return blocks; // Ctrl+C et Ctrl+Z
+  const others = blocks.filter((b) => b.name !== name);
+  return code === 0 || (code === 1 && ONE_IS_NO.has(name)) ? others : [...others, { name, code, ts }];
+}
+
+/** Blocages partagés par au moins 3 étudiants en ligne, du plus courant au moins courant, sans aucun nom. */
+export function commonBlocks(students, now) {
+  const found = new Map();
+  for (const { online, submitted, blocks } of students)
+    if (online && !submitted)
+      for (const { name, code, ts } of blocks)
+        if (now - ts < BLOCK_MS) found.set(name, [...(found.get(name) ?? []), code]);
+  return [...found]
+    .filter(([, codes]) => codes.length >= MIN_BLOCKED)
+    .map(([name, codes]) => ({ name, count: codes.length, missing: codes.every((code) => code === 127) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 5);
+}
+
+export const MAX_DATES = 60;
+/** Laps laissé après la fin pour prolonger, avant de passer à la date suivante. */
+export const TURN_MS = 3_600_000;
+
+/**
+ * Dates suivantes d'une séance, reçues sous la forme [début, minutes] : triées et rendues sous la forme [début, fin].
+ * Null si l'une est invalide, passée, ou commence avant la fin de la précédente.
+ */
+export function cleanDates(list, until, now) {
+  if (!Array.isArray(list) || list.length > MAX_DATES) return null;
+  if (!list.every((d) => Array.isArray(d) && validStart(d[0], now) && d[0] > now && validMinutes(d[1]))) return null;
+  const dates = list.map(([from, minutes]) => [from, from + minutes * 60_000]).sort((a, b) => a[0] - b[0]);
+  return dates.every(([from], i) => from >= (i ? dates[i - 1][1] : until)) ? dates : null;
+}
+
+/** Même jour et même heure toutes les `weeks` semaines après `starts`, jusqu'au jour `last` compris (« 2027-01-31 »). 0 : ce jour-là seulement. */
+export function repeats(starts, weeks, last) {
+  const [year, month, day] = last.split("-").map(Number);
+  const date = new Date(starts);
+  if (!weeks) {
+    date.setFullYear(year, month - 1, day);
+    return date > starts ? [date.getTime()] : [];
+  }
+  const end = new Date(year, month - 1, day, 23, 59, 59);
+  const found = [];
+  // setDate, et non 7 fois 24 h : l'heure d'été décalerait la séance.
+  for (date.setDate(date.getDate() + 7 * weeks); date <= end && found.length <= MAX_DATES; date.setDate(date.getDate() + 7 * weeks)) found.push(date.getTime());
+  return found;
+}
