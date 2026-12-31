@@ -91,14 +91,16 @@ await put("guest/man.sh", "/usr/local/bin/man");
 await run("cd /usr/local/bin; printf '#!/bin/sh\\nexec man -k \"$@\"\\n' > apropos; printf '#!/bin/sh\\nexec man -f \"$@\"\\n' > whatis; chmod 755 apropos whatis; cd /");
 await run("chmod 755 /usr/local/bin/man; echo 'export LANG=C.UTF-8 MANPAGER=less LESSHISTFILE=-' > /etc/profile.d/eduterm.sh; /usr/sbin/makewhatis /usr/share/man", 120_000);
 await run("/usr/local/bin/man -w ls"); // arrête la construction si les pages manquent
+await put("guest/setup-root.sh", "/tmp/setup-root");
+await run("sh /tmp/setup-root && rm /tmp/setup-root");
 await run("mount -o remount,size=$(( $(df -k / | awk 'END { print $3 }') + 30720 ))k /"); // 30 Mo pour les fichiers de l'étudiant
 // Console d'administration, inaccessible depuis le compte étudiant : prépare et mesure la machine.
-await run("chmod 600 /dev/ttyS1; (while :; do setsid sh -c 'stty -echo -onlcr; PS1= exec sh' </dev/ttyS1 >/dev/ttyS1 2>&1; done) & sleep 1");
+await run("chmod 600 /dev/ttyS1");
 await run(`stty -F /dev/ttyS0 cols ${SIZE.cols} rows ${SIZE.rows}; sync; echo 3 > /proc/sys/vm/drop_caches; dmesg -n 1`);
 // La mémoire libérée garde ses anciens octets : la remettre à zéro allège l'image à télécharger.
 await run("dd if=/dev/zero of=/tmp/zero bs=1M count=$(( $(awk '/MemAvailable/ { print $2 }' /proc/meminfo) / 1024 - 16 )) 2>/dev/null; rm /tmp/zero", 120_000);
 // Le terminal appartient à l'étudiant, comme après une vraie connexion : « less » et « man » le rouvrent.
-vm.serial0_send("chown etudiant /dev/ttyS0; stty echo; clear; while :; do setsid -c su -l etudiant </dev/ttyS0 >/dev/ttyS0 2>&1; done\n");
+vm.serial0_send("chown etudiant /dev/ttyS0; stty echo; clear; exec /sbin/init\n");
 await until(() => text, "etudiant@tp:~$ ", 30_000);
 vm.serial_send_bytes(1, new TextEncoder().encode("echo pr\"\"et\n"));
 await until(() => root1, "pret", 10_000);

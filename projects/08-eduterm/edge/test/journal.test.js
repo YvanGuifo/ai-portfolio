@@ -39,7 +39,8 @@ test("un repère compare d'abord les commandes, puis les octets", () => {
 
 test("Entrée à vide ne compte pas comme une commande", () => {
   assert.equal(isNewCommand(null, { n: 0 }), false);
-  assert.equal(isNewCommand({ n: 4 }, { n: 4 }), false);
+  assert.equal(isNewCommand({ n: 4, cmd: "ls" }, { n: 4, cmd: "ls" }), false);
+  assert.equal(isNewCommand({ n: 1, cmd: "whoami" }, { n: 1, cmd: "su" }), true); // retour d'un shell root
   assert.equal(isNewCommand({ n: 4 }, { n: 5 }), true);
 });
 

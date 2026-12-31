@@ -13,7 +13,7 @@ const GCC = "usr/lib/gcc/i686-linux-gnu/7/";
 // Présents dans les paquets, mais inutiles à un TP : ils occuperaient la mémoire de l'étudiant.
 const UNUSED = new RegExp(
   [
-    "libssl\\.so\\.3|mandocd|demandoc|mcatman|libtic\\.so.*|libhistory\\.so.*|lib(form|menu|panel)w\\.so.*",
+    "mandocd|demandoc|mcatman|libtic\\.so.*|libhistory\\.so.*|lib(form|menu|panel)w\\.so.*",
     "ld\\.gold|gold|dwp|elfedit|(i686-linux-gnu-)?g(pro|p-).*|.*-(ld\\.gold|gold|dwp|elfedit|lto-dump-7|gcov.*)|gcov.*",
     "gcc-(ar|nm|ranlib)-7|bash|bashbug|sh|rbash|slabtop|tload|pstree\\.x11|pslog|peekfd|prtstat|wall|write|scriptlive",
   ].join("|").replace(/^/, "/(").replace(/$/, ")$"),
@@ -33,7 +33,12 @@ const PICK = {
   "libgcc-7-dev": (path) => /\/7\/(crt\w+\.o|libgcc(_eh)?\.a|libgcc_s\.so|include\/(?!avx512|cilk)[^/]+)$/.test(path),
   "libmagic-mgc": (path) => path === "usr/lib/file/magic.mgc",
   "vim-common": (path) => /^(etc\/vim|usr\/share\/man\/man1)\//.test(path),
-  passwd: (path) => /^usr\/share\/man\/(fr\/)?man5\//.test(path), // « man 5 passwd »
+  passwd: (path) => /^usr\/share\/man\/(fr\/)?man5\//.test(path) || /bin\/(passwd|gpasswd|(user|group)(add|mod|del))$/.test(path), // « man 5 passwd »
+  // Inactifs au départ : voir guest/setup-root.sh.
+  sudo: (path) => /bin\/(sudo|sudoedit|visudo)$|\/libexec\/sudo\/(sudoers|libsudo_util)\.so[.\d]*$/.test(path),
+  "util-linux": (path) => /\/su(\.1\.gz)?$/.test(path) && !path.includes("completions"),
+  login: (path) => path === "etc/login.defs",
+  "libpam-modules": (path) => /\/pam_(unix|rootok|permit|deny)\.so$/.test(path),
   "ncurses-bin": (path) => /\/(tput|tset|reset)(\.1\.gz)?$/.test(path),
   nano: (path) => /^(etc|usr\/share\/man\/man\d|bin)\/|\/nano\/(sh|c|makefile|python|default)\.nanorc$/.test(path),
 };
@@ -71,7 +76,7 @@ function wanted(name, path) {
   if (UNUSED.test(path) && !/\/man\/man\d\//.test(path)) return false;
   const page = /^usr\/share\/man\/(fr\/)?man\d\//.test(path);
   const command = /^(usr\/)?s?bin\//.test(path);
-  if (PICK[name]) return PICK[name](path) || (page && !/^(lib|ncurses)/.test(name)) || (command && !/^(libc|passwd|ncurses)/.test(name));
+  if (PICK[name]) return PICK[name](path) || (page && !/^(lib|ncurses|util-linux)/.test(name)) || (command && !/^(libc|passwd|ncurses|sudo|util-linux|login)/.test(name));
   if (path.startsWith(LIBS)) return /^[^/]+\.so(\.\d[\d.]*)?$/.test(path.slice(LIBS.length));
   return page || command || /^usr\/(share\/awk|libexec\/coreutils)\//.test(path);
 }

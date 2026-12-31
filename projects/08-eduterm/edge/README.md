@@ -115,6 +115,7 @@ node e2e/messages.mjs            # réponse unique à un message individuel : di
 node e2e/retours.mjs             # retour à l'étudiant, blocages communs, motif d'un appel
 node e2e/quota.mjs               # relais coupé net sans perte, écrans envoyés seulement si un enseignant regarde, quota affiché
 node e2e/admin.mjs               # administrateur : droits, nouveau code de secours, suspension
+node e2e/sudo.mjs                # sudo et su : séance libre, rechargement, relecture, refus en TP noté
 node e2e/navigation.mjs          # sorties de la page, retours et cours ouverts
 node e2e/cours.mjs               # visualiseur de cours : PDF, page web, TP noté (Chromium complet requis)
 ```
@@ -144,8 +145,10 @@ même image, et chaque construction en produit une nouvelle.
 
 - Linux 32 bits (Alpine) avec bash, git, Python 3, et des commandes d'Ubuntu ajoutées par `guest/packages.json` :
   outils GNU, `man` (pages en français quand elles existent), `gcc` 7, `make`, `nano`, `vim`, `file`, `ps`, `top`…
-  Absents : `sudo` (l'étudiant ne doit pas pouvoir modifier le suivi), `gdb`, `perl`, et tout ce qui demande
-  un réseau (`apt`, `ssh`, `curl`).
+  Absents : `systemctl`, `gdb`, `perl`, et tout ce qui demande un réseau (`apt`, `ssh`, `curl`).
+- `sudo` et `su` sont dans l'image, sans les droits de root : `eduterm-root` les donne au démarrage d'une séance libre, jamais d'un TP noté.
+  Root pourrait y remplacer le programme qui calcule l'empreinte des fichiers. En séance libre, « Vérifier » reste donc une indication.
+  Les touches, elles, sont enregistrées hors de la machine : root n'y change rien.
 - Compiler un petit programme C a pris 3 à 5 s lors de l'essai. `gcc -static` n'est pas possible.
 - Les calculs sont lents : une boucle bash de 100 000 tours a pris 28 s lors de l'essai.
 - Environ 85 Mo à télécharger au premier chargement ; l'onglet a pris environ 750 Mo de mémoire, avec une pointe à 1 Go au démarrage.

@@ -7,6 +7,9 @@ HISTSIZE=10000
 __eduterm_hook() {
   local ec=$? n cmd
   read -r n cmd <<<"$(HISTTIMEFORMAT='' builtin history 1)"
+  # Première invite d'un shell (« su », « exit ») : la dernière ligne vient d'un ancien historique, pas d'une commande.
+  [ -n "${__EDUTERM_SEEN:-}" ] || n=0
+  __EDUTERM_SEEN=1
   printf '\033]6973;%s;%s;%s;%s\007' "${n%\*}" "$ec" \
     "$(printf '%s' "$PWD" | base64 -w0)" "$(printf '%s' "$cmd" | base64 -w0)"
   return $ec

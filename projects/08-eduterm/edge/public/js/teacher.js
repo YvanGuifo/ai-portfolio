@@ -869,7 +869,7 @@ async function verify(card) {
       },
       onCommand: ({ cmd, code }) => check.player || film.commands.push({ ...moment(), cmd, code }),
     });
-    await check.machine.start(log.start, log.resumed ? await startFiles(room, card.id) : null);
+    await check.machine.start(log.start, log.resumed ? await startFiles(room, card.id) : null, !log.graded);
     const missed = await check.machine.replay(
       log.events,
       {

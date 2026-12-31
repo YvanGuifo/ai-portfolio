@@ -89,8 +89,11 @@ export class Machine {
     });
   }
 
-  /** Démarre depuis l'image commune, à l'heure de début fixée par le relais, avec les fichiers repris s'il y en a. */
-  async start(startMs, home = null) {
+  /**
+   * Démarre depuis l'image commune, à l'heure de début fixée par le relais, avec les fichiers repris s'il y en a.
+   * `root` : « sudo » et « su » fonctionnent. Jamais pendant un TP noté, où root pourrait fausser l'empreinte des fichiers.
+   */
+  async start(startMs, home, root) {
     this.#vm = new V86({
       ...MACHINE,
       wasm_path: "/vendor/v86/v86.wasm",
@@ -105,6 +108,7 @@ export class Machine {
     await this.#vm.run();
     await this.admin(`date -s @${Math.floor(startMs / 1000)} >/dev/null`);
     if (home) await this.#unpack(home);
+    if (root) await this.admin("eduterm-root");
     this.#vm.serial_send_bytes(0, new TextEncoder().encode("\f")); // réaffiche l'invite
     const end = performance.now() + 5000;
     while (this.tracker.bytes === 0 && performance.now() < end) await sleep(10);
@@ -246,7 +250,7 @@ export class Machine {
     await this.#write(path, bytes(["cd /home/etudiant",
       ...commands.map((c) => `timeout -s KILL 5 bash -c "$(echo ${encoded(c)} | base64 -d)" </dev/null >/dev/null 2>&1; echo "code $?"`), ""].join("\n")));
     const text = await this.admin(
-      `last=$(($(cat /proc/sys/kernel/ns_last_pid) - 1)); base64 -d ${path} | su -s /bin/bash etudiant -c "bash -s" 2>/dev/null; rm -f ${path}; ` +
+      `last=$(($(cat /proc/sys/kernel/ns_last_pid) - 1)); base64 -d ${path} | busybox su -s /bin/bash etudiant -c "bash -s" 2>/dev/null; rm -f ${path}; ` +
         "echo $last >/proc/sys/kernel/ns_last_pid");
     const codes = [...text.matchAll(/code (\d+)/g)].map((m) => m[1] === "0");
     if (codes.length !== commands.length) throw new Error("les tests n'ont pas pu être lancés");
@@ -257,8 +261,8 @@ export class Machine {
   async #unpack(home) {
     await this.#write("/tmp/reprise", home);
     await this.admin("base64 -d /tmp/reprise | gunzip >/tmp/reprise.tar; chmod 644 /tmp/reprise.tar");
-    const done = await this.admin("su -s /bin/sh etudiant -c 'tar -xf /tmp/reprise.tar -C /home/etudiant' >/dev/null 2>&1; echo $?");
-    await this.admin(`echo ${btoa(MODES)} | base64 -d >/tmp/droits; su -s /bin/sh etudiant /tmp/droits; rm -f /tmp/reprise /tmp/reprise.tar /tmp/droits`);
+    const done = await this.admin("busybox su -s /bin/sh etudiant -c 'tar -xf /tmp/reprise.tar -C /home/etudiant' >/dev/null 2>&1; echo $?");
+    await this.admin(`echo ${btoa(MODES)} | base64 -d >/tmp/droits; busybox su -s /bin/sh etudiant /tmp/droits; rm -f /tmp/reprise /tmp/reprise.tar /tmp/droits`);
     if (done.trim() !== "0") throw new Error("les fichiers de la séance précédente sont illisibles");
   }
 

@@ -91,8 +91,15 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Un vrai Linux dans l'onglet** (Alpine 32 bits, émulateur v86), propre à chaque étudiant, sans serveur ni conteneur.
 - **Commandes** : bash, dash, git, Python 3, `gcc` 7, `make`, `nano`, `vim`, `ed`, outils GNU (`grep`, `sed`, `awk`, `find`, `diff`…),
   `less`, `file`, `ps`, `top`, `strace`, `tree`, `bc`, `patch`, `zip`, `xz`, et `man`, en français quand la page existe.
-- **Volontairement absents** : `sudo`, qui permettrait de modifier le suivi, et tout ce qui demande un réseau (`apt`, `ssh`, `curl`).
-  `gdb` et `perl` manquent aussi.
+- **Administration, en séance libre** : `sudo` et `su` donnent les droits de root sur la machine de l'étudiant, et sur elle seule. Avec
+  `useradd`, `usermod`, `userdel`, `groupadd`, `groupmod`, `groupdel`, `passwd`, `gpasswd` et `visudo`, il crée des comptes, change des droits ou monte un disque en mémoire.
+  - `sudo` ne demande pas de mot de passe à l'étudiant, et `su` non plus tant qu'il n'en a pas choisi un avec `sudo passwd root`. Chaque touche est
+    enregistrée : **ne jamais taper un vrai mot de passe**, seulement un mot de passe inventé pour l'exercice.
+  - Les commandes tapées dans un shell root sont suivies comme les autres. Un rechargement de la page retrouve comptes et réglages ; la « Séance suivante »
+    ne reprend que le dossier personnel.
+  - Une machine abîmée par root se répare avec « Réinitialiser », côté enseignant. `reboot`, `poweroff` et `halt` sont neutralisés.
+  - **En TP noté, `sudo` et `su` sont refusés** : root pourrait fausser la comparaison des fichiers faite par « Vérifier ».
+- **Absents** : tout ce qui demande un réseau (`apt`, `ssh`, `curl`), les services (`systemctl`), `gdb` et `perl`.
 - **Reprise** : après un rechargement ou une coupure, la machine est reconstruite en rejouant les touches.
 - **Travail enregistré** pour la séance suivante pendant les pauses de frappe, et avec « Enregistrer maintenant ».
 - **Appeler l'enseignant**, puis baisser la main ; l'étudiant voit que son appel est bien transmis. Il peut dire pourquoi, une fois par appel :
