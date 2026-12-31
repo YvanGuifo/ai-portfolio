@@ -1,4 +1,6 @@
 import { prove } from "./account.js";
+import { setupBilan } from "./bilan.js";
+import { setupCatalog } from "./catalog.js";
 import { MAX_DATES, SCENES, eraseTime, repeats, sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
 import { quotaUse } from "./usage.js";
@@ -114,10 +116,10 @@ function modelRow(room) {
   const create = button("Créer une séance", () => edit(null, room));
   create.className = "primary";
   const actions = el("div", { className: "actions" }, create, el("a", { className: "button", href: `/teacher?c=${room.id}`, textContent: "Préparer" }));
-  if (room.mine) actions.append(others(button("Modifier", () => edit(room)), button("Partager", () => openShare(room)), button("Supprimer", () => askRemoval(room))));
+  if (room.mine) actions.append(others(button("Modifier", () => edit(room)), button("Partager", () => openShare(room)), room.published ? button("Retirer du catalogue", () => catalog.remove(room)) : button("Publier au catalogue", () => catalog.publish(room)), button("Supprimer", () => askRemoval(room))));
   else actions.append(leaving(room));
   return el("li", { className: "session" },
-    el("div", {}, el("h3", { textContent: room.title }), el("p", { className: "dim", textContent: `Durée prévue : ${Math.round((room.until - room.starts) / 60_000)} min` }), access(room)),
+    el("div", {}, el("h3", { textContent: room.title }), el("p", { className: "dim", textContent: `Durée prévue : ${Math.round((room.until - room.starts) / 60_000)} min${room.published ? ". Dans le catalogue commun" : ""}` }), access(room)),
     actions);
 }
 
@@ -293,7 +295,7 @@ function askRemoval(room) {
   removal.querySelector(".error").textContent = "";
   $("r-title").textContent = `Supprimer « ${room.title} » ?`;
   $("r-count").textContent = room.model
-    ? "Ses cours et sa grille seront effacés. Les séances déjà créées à partir de ce modèle ne changent pas."
+    ? `Ses cours et sa grille seront effacés. Les séances déjà créées à partir de ce modèle ne changent pas.${room.published ? " Il sera aussi retiré du catalogue commun." : ""}`
     : room.students
     ? `${plural(room.students, "étudiant")} : nom, matricule, présence, touches, commandes, fichiers remis, messages, notes et commentaires seront effacés, avec les cours de la séance. Une séance suivante ne pourra plus y reprendre leurs fichiers.`
     : "Aucun étudiant n'a rejoint cette séance. Ses cours seront effacés.";
@@ -372,6 +374,8 @@ form.addEventListener("submit", async (event) => {
     error.textContent = e.message;
   }
 });
+setupBilan(() => rooms);
+const catalog = setupCatalog(() => Promise.all([load(), catalog.load()]));
 $("new").addEventListener("click", () => edit(null));
 $("edit-close").addEventListener("click", () => $("edit").close());
 
@@ -401,7 +405,8 @@ $("logout").addEventListener("click", async () => {
 });
 
 // Chaque lecture interroge toutes les séances : on recharge au retour sur l'onglet, et l'horloge suffit entre-temps.
-document.addEventListener("visibilitychange", () => document.hidden || (load(), quota()));
+document.addEventListener("visibilitychange", () => document.hidden || (load(), quota(), catalog.load()));
 setInterval(() => document.querySelector(".others[open]") || show(), 60_000); // ne pas refermer un menu ouvert
 load();
 quota();
+catalog.load();

@@ -3,7 +3,7 @@ import { cleanLogin, validProof } from "../public/js/account.js";
 import { MAX_LIST, checkClass } from "../public/js/classlist.js";
 import { HTML, MAX_FILE, PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, framable, isPdf, readsInside } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
-import { cleanCode, cleanDates, validKeep, validMinutes, validScene, validStart } from "../public/js/journal.js";
+import { cleanCode, cleanDates, cleanMessage, validKeep, validMinutes, validScene, validStart } from "../public/js/journal.js";
 import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
@@ -48,6 +48,11 @@ export default {
       if (!(await owner(request, env))) return json({ error: "connecte-toi d'abord" }, 401);
       return json({ usage: await site(env).visit(login), admin: isAdmin(env, login) });
     }
+    if (resource === "catalog" && request.method === "GET") {
+      const { login } = readSession(request);
+      if (!(await owner(request, env))) return json({ error: "connecte-toi d'abord" }, 401);
+      return json({ entries: await site(env).catalog(), login, admin: isAdmin(env, login) });
+    }
     if (resource === "admin") return administer(request, env, room);
     if (resource === "account") return accounts(request, env, room);
     if (resource !== "rooms") return json({ error: "introuvable" }, 404);
@@ -65,7 +70,7 @@ export default {
       if (!validScene(scene)) return json({ error: "décor inconnu" }, 400);
       const dates = model === true ? [] : cleanDates(later, starts + minutes * 60_000, Date.now());
       if (!dates) return json({ error: BAD_DATES }, 400);
-      if (from !== null && !(ROOM.test(from) && (await stub(env, from).owns(token)))) return json({ error: "séance d'origine introuvable" }, 404);
+      if (from !== null && !(ROOM.test(from) && (await stub(env, from).reusable(token)))) return json({ error: "séance d'origine introuvable" }, 404);
       const id = randomText(10);
       await stub(env, id).create(token, cleanTitle(title), await imageId(env, url), starts, starts + minutes * 60_000, keep, model === true, scene, dates);
       if (from !== null)
@@ -92,12 +97,35 @@ export default {
       const dates = cleanDates(later, starts + minutes * 60_000, Date.now());
       if (!dates) return json({ error: BAD_DATES }, 400);
       const done = await target.plan(teacherToken, cleanTitle(title), starts, starts + minutes * 60_000, keep, scene, dates);
-      return done ? json({}) : json({ error: "accès refusé" }, 403);
+      if (!done) return json({ error: "accès refusé" }, 403);
+      if (done.published) await site(env).retitle(room, cleanTitle(title), minutes);
+      return json({});
+    }
+
+    if (request.method === "POST" && action === "publish") {
+      const { login } = readSession(request);
+      if (!(await owner(request, env))) return json({ error: "connecte-toi d'abord" }, 401);
+      const { on, note } = await body(request);
+      if (typeof on !== "boolean") return json({ error: "demande invalide" }, 400);
+      const text = cleanMessage(note);
+      if (on && !text) return json({ error: "décris le TP en 500 caractères au plus" }, 400);
+      const byAdmin = !on && isAdmin(env, login) && !(await target.owns(teacherToken));
+      const result = byAdmin ? await target.withdraw() : await target.publish(teacherToken, on);
+      if (result.error) return json({ error: result.error }, result.status);
+      if (!on) {
+        const entry = await site(env).withdraw(room);
+        if (byAdmin && entry) await site(env).note(`« ${entry.title} » retiré du catalogue`, entry.author);
+        return json({});
+      }
+      const added = await site(env).publish({ id: room, title: result.title, minutes: result.minutes, author: login, note: text });
+      if (added.error) await target.publish(teacherToken, false);
+      return added.error ? json({ error: added.error }, added.status) : json({});
     }
 
     if (request.method === "POST" && (action === "cancel" || action === "remove") && student === undefined) {
       const result = await target[action](teacherToken);
       if (result.error) return json({ error: result.error }, result.status);
+      if (result.published) await site(env).withdraw(room);
       await (await space(env, teacherToken)).remove(room);
       return json({});
     }
@@ -144,13 +172,13 @@ export default {
       const seat = readCookie(request, `s_${room}`);
       const here = seat && (await target.me(seat));
       if (here) return json({ joined: here.name });
-      const previous = await target.previous();
+      const { previous, seb } = await target.door();
       for (const id of previous) {
         const known = readCookie(request, `s_${id}`);
         const who = known && (await stub(env, id).me(known));
-        if (who) return json({ follows: true, ...who });
+        if (who) return json({ follows: true, seb, ...who });
       }
-      return json({ follows: previous.length > 0 });
+      return json({ follows: previous.length > 0, seb });
     }
 
     if (request.method === "GET" && action === "start" && student) {
@@ -164,8 +192,8 @@ export default {
       return result ? json(result) : json({ error: "accès refusé" }, 403);
     }
 
-    if (request.method === "GET" && action === "presence") {
-      const result = await target.presence(teacherToken);
+    if (request.method === "GET" && (action === "presence" || action === "copies")) {
+      const result = await target[action](teacherToken);
       return result ? json(result) : json({ error: "accès refusé" }, 403);
     }
 

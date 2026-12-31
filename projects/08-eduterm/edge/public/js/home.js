@@ -37,6 +37,7 @@ async function look() {
   $("back").href = `/student?c=${id}`;
   $("back").textContent = `Revenir à mon terminal (${found.joined})`;
   $("again").hidden = !found.follows;
+  $("needs-seb").hidden = !found.seb || Boolean(globalThis.SafeExamBrowser);
   if (found.code) {
     join.name.value ||= found.name;
     join.matricule.value ||= found.matricule;

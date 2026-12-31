@@ -1,6 +1,6 @@
 // Panneau de l'étudiant, à côté du terminal : son sujet et les documents de cours.
 import { HTML } from "./course.js";
-import { sealedPage, sealedPdf, setupSeal } from "./sealed.js";
+import { sealedPage, sealedPdf, setupSeal, watermark } from "./sealed.js";
 import { $, el, subjectView } from "./ui.js";
 
 const SUBJECT = 0; // les documents de cours sont numérotés à partir de 1
@@ -11,6 +11,7 @@ export function setupReader(room, onClose, onRead, runChecks) {
   const nav = $("course-list");
   let courses = [];
   let subject = [];
+  let who = ""; // nom et matricule, en filigrane sur les documents d'un TP noté
   let shown = null; // document affiché
   let exam = false; // le sujet affiché est celui d'un TP noté
   let opened = null; // document en lecture seule, à refermer
@@ -98,9 +99,10 @@ export function setupReader(room, onClose, onRead, runChecks) {
     const sealed = Boolean(doc?.exam && !doc.url); // un site extérieur échappe à EduTerm
     $("course-view").classList.toggle("sealed", sealed);
     $("course-sealed").hidden = !sealed;
+    const put = (node) => $("course-view").replaceChildren(node, doc.exam ? watermark(who) : "");
     if (!doc) return void $("course-view").replaceChildren();
     $("course-tab").hidden = doc.id === SUBJECT || Boolean(doc.exam && doc.embed);
-    if (doc.id === SUBJECT) return void $("course-view").replaceChildren(el("div", { className: "subject", tabIndex: 0 }, ...subjectNodes()));
+    if (doc.id === SUBJECT) return put(el("div", { className: "subject", tabIndex: 0 }, ...subjectNodes()));
     onRead(doc, false);
     const src = doc.url ?? `/api/rooms/${room}/course/${doc.id}`;
     $("course-tab").href = src;
@@ -110,7 +112,7 @@ export function setupReader(room, onClose, onRead, runChecks) {
     }
     if (sealed) {
       opened = (doc.type === HTML ? sealedPage : sealedPdf)(src, doc.name);
-      return void $("course-view").replaceChildren(opened.node);
+      return put(opened.node);
     }
     const frame = el("iframe", { title: doc.name });
     // Un site extérieur ne doit pas pouvoir remplacer la page du terminal. Un PDF ne s'affiche pas dans un cadre
@@ -120,7 +122,7 @@ export function setupReader(room, onClose, onRead, runChecks) {
       frame.referrerPolicy = "no-referrer";
     }
     frame.src = src;
-    $("course-view").replaceChildren(frame);
+    put(frame);
   }
 
   function label() {
@@ -157,6 +159,7 @@ export function setupReader(room, onClose, onRead, runChecks) {
   }
 
   return {
+    owner: (name) => (who = name),
     courses(next) {
       const fresh = next.find((d) => d.subject && !courses.some((c) => c.id === d.id));
       courses = [...next.filter((d) => d.subject), ...next.filter((d) => !d.subject)];

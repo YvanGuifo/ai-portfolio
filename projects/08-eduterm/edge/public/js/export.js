@@ -61,6 +61,7 @@ async function transcript(bytes) {
 async function folder(log, files, screen, declared = log.files) {
   const base = `${safeName(`${log.matricule ?? ""} ${log.name}`.trim())} (${log.id})`;
   const remarks = log.alerts.map((a) => `${stamp(a.ts)} : ${a.kind}${a.detail ? ` : ${a.detail}` : ""}`);
+  if (log.pair) remarks.unshift(`Travail fait en binôme avec ${log.pair}, sur une seule machine : les deux dossiers sont identiques.`);
   const entries = [
     [`${base}/commandes.txt`, log.commands.map((c, i) => `${stamp(c.ts)}  ${log.commands[i - 1]?.cwd ?? "/home/etudiant"} $ ${c.cmd}${c.code ? `    (échec ${c.code})` : ""}\n`).join("")],
   ];

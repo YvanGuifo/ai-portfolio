@@ -1,9 +1,10 @@
 import { gzip } from "./archive.js";
-import { AWAY_MS, REASONS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
+import { AWAY_MS, MATE, REASONS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupMessages } from "./messages.js";
 import { number } from "./grades.js";
 import { setupReader } from "./reader.js";
+import { sebProof } from "./seb.js";
 import { $, connect, countdown, el, feedbackView, setScene, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
@@ -11,6 +12,7 @@ const SCREEN_MAX = 64 * 1024;
 const SHOWN_MAX = 4 * 1024 * 1024; // texte du terminal gardé pour l'enseignant
 const KEYS_EVERY = 8000; // 20 messages reçus comptent pour une requête, et le quota gratuit est de 100 000 par jour
 const SCREEN_EVERY = 2000;
+const PAIR_EVERY = 250; // assez fluide pour taper à deux, sans doubler la consommation du quota
 const main = document.querySelector("main");
 const term = terminal($("term"), () => {
   const style = getComputedStyle(main);
@@ -38,6 +40,8 @@ let session = null; // { run, start, clock, machine, events, batches, next, read
 let pending = [];
 let screen = new Uint8Array();
 let watched = false; // un enseignant a ouvert cet écran
+let mate = null; // sur ma machine, l'autre étudiant du binôme : { name, online }
+let guest = null; // je travaille sur la machine de cet étudiant : { host, online }
 let seen = true; // un enseignant suit la classe
 let lastScreen = 0;
 
@@ -204,10 +208,20 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
       $("notice").append(el("a", { href: `/?c=${encodeURIComponent(room)}`, textContent: "Rejoindre la séance" }));
     }
   },
+  onBinary(frame) {
+    if (!guest) return; // seul l'invité d'un binôme reçoit un écran
+    if (frame[0] === 1) term.reset();
+    term.write(frame.subarray(1));
+  },
   onText(message) {
     if (message.t === "hello") return hello(message);
     if (message.t === "scene") return void setScene(message.scene);
     if (message.t === "closed") return closed(message);
+    if (message.t === "barred") return barred(message);
+    if (message.t === "guest") return joinMate(message);
+    if (message.t === "pair") return pair(message.pair, true);
+    if (message.t === "host") return void (guest && hostState({ ...guest, online: message.online }));
+    if (message.t === "seb") return seb(message);
     if (message.t === "hand") return hand(message.hand, message.reason);
     if (message.t === "feedback") return feedback(message.feedback);
     if (message.t === "courses") return reader.courses(message.courses);
@@ -230,7 +244,8 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (!session || message.run !== session.run) return;
     if (message.t === "collect") {
       if (session.ready) save(session).catch(() => {}); // l'enseignant verra que rien n'est arrivé
-    } else if (message.t === "tkey") input(message.data, message.id);
+    } else if (message.t === "mate") input(message.data, MATE);
+    else if (message.t === "tkey") input(message.data, message.id);
     else if (message.t === "ack") session.batches = session.batches.filter((b) => b.seq >= message.next);
     else if (message.t === "resend") sendBatches();
     else if (message.t === "missing") {
@@ -249,6 +264,8 @@ const moment = (ts) => new Date(ts).toLocaleString("fr-FR", { weekday: "long", d
 
 /** Séance pas encore ouverte, ou finie. La page reste connectée : le relais la rouvrira sans rechargement. */
 async function closed({ title, scene, name, code, starts, until, next, now, feedback: given }) {
+  guest = null;
+  pair(null);
   if (!session?.ready) session = null; // arrête un démarrage en cours : il reprendra à l'ouverture
   const s = session;
   const first = !suspended;
@@ -277,9 +294,106 @@ async function closed({ title, scene, name, code, starts, until, next, now, feed
   await save(s).catch(() => {}); // pour l'export de l'enseignant ; le journal des touches suffit à reprendre
 }
 
+// ------------------------------------------------------------- Safe Exam Browser
+/** Séance libre : prévenir avant l'épreuve, car Safe Exam Browser ne connaît pas l'inscription faite dans ce navigateur. */
+async function seb({ state, refused = false }) {
+  $("seb").hidden = state !== "absent";
+  if (state !== "absent") return;
+  const proof = refused ? null : await sebProof();
+  if (proof && link.send({ t: "seb", ...proof })) return void ($("seb").textContent = "Contrôle de Safe Exam Browser…");
+  $("seb").textContent = refused
+    ? "Safe Exam Browser est ouvert avec un autre réglage que celui de l'enseignant. Ferme-le et ouvre le fichier donné pour cette séance, sinon le TP noté restera fermé."
+    : "Le TP noté de cette séance se fera dans Safe Exam Browser, et cette page n'y est pas. Préviens l'enseignant : ton inscription dans ce navigateur ne te suivra pas.";
+}
+
+/** TP noté sans Safe Exam Browser reconnu : pas de machine, ni sujet, ni cours. La page reste connectée et s'ouvrira toute seule. */
+async function barred({ refused, title, scene, name, ends, now }) {
+  const old = setAside();
+  suspended = false;
+  setScene(scene);
+  $("title").textContent = title;
+  $("name").textContent = name;
+  $("mode").hidden = false;
+  $("hand").hidden = false;
+  $("submit").hidden = $("control").hidden = $("keep").hidden = $("seb").hidden = true;
+  document.querySelector(".desk").hidden = true;
+  $("clock-label").textContent = "Temps restant";
+  clock(ends, now);
+  closeQuiz();
+  reader.courses([]);
+  reader.subject([], false);
+  const proof = refused ? null : await sebProof();
+  if (proof && link.send({ t: "seb", ...proof })) notice("Contrôle de Safe Exam Browser…");
+  else notice(refused
+    ? "TP noté : Safe Exam Browser est ouvert avec un autre réglage que celui de l'enseignant. Ferme-le, puis ouvre le fichier donné pour cette séance. Si cela ne suffit pas, appelle l'enseignant."
+    : "TP noté : il s'ouvre seulement dans Safe Exam Browser. Ouvre le fichier donné par l'enseignant. Si tu ne peux pas l'utiliser, appelle l'enseignant : il peut t'autoriser à continuer ici, et cette page s'ouvrira toute seule.");
+  await stop(old);
+}
+
+/** La page quitte sa machine : ce qui était tapé part, et rien d'autre n'y entre. */
+function setAside() {
+  flushKeys(true);
+  const old = session;
+  session = guest = null;
+  pair(null);
+  return old;
+}
+async function stop(old) {
+  await old?.keeping;
+  if (old?.dirty) await keep(old); // son travail libre servira à la séance suivante
+  await old?.machine?.destroy();
+}
+
+// ------------------------------------------------------------------------ binôme
+/** Ma machine sert aussi à l'autre étudiant du binôme. */
+function pair(state, arrived = false) {
+  mate = state;
+  $("pair").hidden = !mate;
+  $("pair").textContent = mate ? `Binôme avec ${mate.name}, sur ta machine : vous voyez le même écran et vous tapez tous les deux.${mate.online ? "" : ` ${mate.name} n'est pas en ligne.`}` : "";
+  if (mate) seen = mate.seen;
+  if (mate?.online && arrived) sendScreen(true);
+}
+
+function hostState(state) {
+  guest = state;
+  $("pair").hidden = false;
+  $("pair").textContent = `Binôme avec ${guest.host}, sur sa machine : vous voyez le même écran et vous tapez tous les deux. Ta propre machine est gardée à part.`;
+  notice(guest.online ? "" : `${guest.host} n'est pas en ligne, et la machine tourne dans sa page. L'écran reprendra à son retour. Si cela dure, préviens l'enseignant.`);
+}
+
+/** Je travaille sur la machine de l'autre : aucune ne démarre ici, l'écran et les touches passent par le relais. */
+async function joinMate(message) {
+  const old = setAside();
+  suspended = expired = false;
+  setScene(message.scene);
+  $("title").textContent = message.title;
+  $("name").textContent = message.name;
+  $("code").textContent = showCode(message.code);
+  $("keep").hidden = false;
+  $("mode").hidden = $("submit").hidden = $("control").hidden = $("keep-now").hidden = true;
+  $("clock-label").textContent = "Fin de la séance dans";
+  document.querySelector(".desk").hidden = false;
+  document.querySelector(".desk").classList.remove("closed");
+  $("boot").classList.add("done");
+  closeQuiz();
+  hand(message.hand, message.reason);
+  feedback(message.feedback);
+  seb({ state: message.seb });
+  reader.owner(`${message.name}, ${message.matricule ?? ""}`.replace(/, $/, ""));
+  message.messages.forEach(messages.announce);
+  reader.courses(message.courses);
+  reader.subject(message.subject, false);
+  clock(message.ends, message.now);
+  term.reset();
+  hostState({ host: message.host, online: message.online });
+  await stop(old);
+}
+
 async function hello(message) {
   const reopened = suspended;
   suspended = false;
+  guest = null;
+  pair(message.pair);
   seen = message.seen;
   setScene(message.scene);
   document.querySelector(".desk").hidden = $("keep-now").hidden = false;
@@ -294,6 +408,8 @@ async function hello(message) {
   $("control").hidden = !message.control;
   hand(message.hand, message.reason);
   feedback(message.feedback);
+  seb({ state: message.seb });
+  reader.owner(`${message.name}, ${message.matricule ?? ""}`.replace(/, $/, ""));
   message.messages.forEach(messages.announce);
   reader.courses(message.courses);
   reader.subject(message.subject, Boolean(message.graded));
@@ -411,7 +527,7 @@ function input(text, teacher = null) {
   if (!s || s.locked || suspended || expired) return;
   if (!s.ready) return void (teacher !== null && s.queued.push([text, teacher]));
   const { marks, bytes, wait } = s.machine.position;
-  s.events.push([marks, bytes, elapsed(s), wait, ...(teacher === null ? [text] : [null, teacher])]);
+  s.events.push([marks, bytes, elapsed(s), wait, ...(teacher === null ? [text] : teacher === MATE ? [text, MATE] : [null, teacher])]);
   s.machine.send(text);
   s.dirty = true;
   s.touched = performance.now();
@@ -526,7 +642,7 @@ async function deliver(s) {
   if (session === s) notice(farewell());
 }
 
-term.onData((text) => input(text));
+term.onData((text) => (guest ? !expired && link.send({ t: "mate", data: text }) : input(text)));
 $("submit").addEventListener("click", () => {
   if (confirm("Rendre le TP ? Tu ne pourras plus rien modifier.")) submit();
 });
@@ -541,5 +657,5 @@ document.addEventListener("visibilitychange", () => {
 });
 setInterval(follow, 500); // un événement « blur » manquerait la sortie depuis le cadre du cours
 setInterval(() => {
-  if (performance.now() - lastScreen >= (watched ? 100 : SCREEN_EVERY)) sendScreen();
+  if (performance.now() - lastScreen >= (watched ? 100 : mate?.online ? PAIR_EVERY : SCREEN_EVERY)) sendScreen();
 }, 100);

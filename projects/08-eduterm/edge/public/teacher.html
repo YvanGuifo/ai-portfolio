@@ -5,7 +5,7 @@
 <header class="bar"><a class="brand" href="/">EduTerm</a><span id="net" class="badge" role="status">connexion…</span><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
 <nav id="fold" class="fold" aria-label="Séance">
 <div class="rows"><h2>Animer</h2><button id="say-all" hidden>Écrire à la classe</button><button id="course-manage">Cours</button><button id="subject-manage">Sujet et exercices</button><button id="class-manage">Liste de la classe</button><button id="presence" hidden>Présence</button></div>
-<div class="rows"><h2>Évaluer</h2><button id="to-graded" hidden></button><button id="to-ask" hidden>Explique ton travail</button><button id="to-time" hidden>Temps majoré</button><button id="to-review" hidden>Vérifier et revoir</button><button id="grades" hidden>Notes et grille</button></div>
+<div class="rows"><h2>Évaluer</h2><button id="to-graded" hidden></button><button id="to-ask" hidden>Explique ton travail</button><button id="to-seb" hidden>Safe Exam Browser</button><button id="to-time" hidden>Temps majoré</button><button id="to-review" hidden>Vérifier et revoir</button><button id="compare" hidden>Comparer les copies</button><button id="grades" hidden>Notes et grille</button></div>
 <div class="rows"><h2>Conclure</h2><button id="export" hidden>Exporter les travaux</button><a data-next="suite" hidden>Séance suivante</a><a data-next="reutiliser" hidden>Réutiliser</a><a data-next="partager" hidden>Partager</a><a data-next="effacement" hidden>Effacement automatique</a></div>
 <div class="rows"><a href="/seances">Mes séances</a><button id="copy">Copier le lien étudiant</button></div>
 <div class="theme" role="group" aria-label="Affichage"><button type="button" data-mode-set="light">Clair</button><button type="button" data-mode-set="dark">Sombre</button></div></nav></header>
@@ -15,6 +15,7 @@
 <p class="invite">Code de la classe <strong id="room"></strong></p>
 <section class="hours" aria-label="Horaire de la séance"><p id="hours" role="status"></p><div class="actions"><button id="begin" hidden>Ouvrir maintenant</button><select id="longer" aria-label="Durée à ajouter à la séance"><option value="5">5 min</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">1 h</option><option value="120">2 h</option></select><button id="prolong">Prolonger la séance</button><a class="button" data-next="date" hidden>Fixer une autre date</a></div></section></div>
 <section class="exam" aria-label="TP noté"><p id="exam-title">Aucun TP noté en cours</p><strong id="left" class="big" role="timer" hidden></strong><progress id="spent" max="1" hidden aria-label="Temps écoulé"></progress><p id="exam-end" class="dim">Choisis une durée, puis lance l'épreuve pour toute la classe.</p>
+<p id="seb-state" class="dim" role="status"></p>
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div>
 <p id="export-state" class="dim" role="status"></p><p id="notes-state" class="error" role="alert"></p>
@@ -31,6 +32,16 @@
 <p id="start-end" role="status"></p>
 <p class="dim">Chaque étudiant reçoit une machine neuve et perd ses fichiers actuels. À la fin du temps, les travaux sont remis automatiquement.</p>
 <div class="actions"><button id="go" class="primary" value="go">Lancer pour toute la classe</button><button value="cancel" formnovalidate>Annuler</button></div>
+</form></dialog>
+<dialog id="seb" aria-labelledby="b-title"><form>
+<h2 id="b-title">Exiger Safe Exam Browser</h2>
+<p>Safe Exam Browser (SEB) enferme l'étudiant dans la page de l'épreuve. Avec sa Config Key, EduTerm n'ouvre le TP noté que dans SEB, avec ton réglage. La séance libre reste ouverte partout.</p>
+<label>Config Key de ton fichier, une par ligne<textarea name="keys" rows="3" spellcheck="false" autocomplete="off" aria-describedby="b-help"></textarea></label>
+<p id="b-help" class="dim">Dans l'outil de configuration de SEB, onglet « Exam ». Elle change chaque fois que tu modifies ton fichier. Vide le champ pour ne plus rien exiger.</p>
+<ol class="steps"><li>Dans ton fichier SEB, mets cette adresse de départ : <code id="b-link"></code></li><li>Demande aux étudiants d'entrer dès le début avec SEB : il ne connaît pas l'inscription faite dans un autre navigateur.</li><li>Fais un essai avec un étudiant avant l'épreuve. En cas de panne, ou sous Linux où SEB n'existe pas, ouvre l'étudiant et choisis « Autoriser sans SEB ».</li></ol>
+<p class="dim">Chiffre ton fichier avec un mot de passe : un étudiant habile peut calculer la clé d'un fichier lisible et tromper EduTerm. Ce contrôle suit la documentation de SEB, mais n'a pas encore été essayé avec le vrai logiciel.</p>
+<p class="error" role="alert"></p>
+<div class="actions"><button class="primary">Enregistrer</button><button id="b-cancel" type="button">Annuler</button></div>
 </form></dialog>
 <dialog id="say" aria-labelledby="say-title"><form>
 <h2 id="say-title"></h2>
@@ -55,7 +66,7 @@
 <label class="tick"><input name="exam" type="checkbox">Disponible aussi pendant un TP noté</label>
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
-<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression. Une adresse web échappe à cette protection. Une capture d'écran ou une photo restent possibles.</p></dialog>
+<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression, avec le nom et le matricule de l'étudiant en filigrane. Une adresse web échappe à la lecture seule. Une capture d'écran ou une photo restent possibles.</p></dialog>
 <dialog id="subject" aria-labelledby="s-title"><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
 <p>Donne un document à toute la classe, des exercices différents à chacun, ou les deux.</p>
 <section class="part" aria-labelledby="d-title"><h3 id="d-title">Un document pour toute la classe</h3>
@@ -67,7 +78,7 @@
 <label>Quand le montrer<select name="exam"><option value="1">Pendant un TP noté</option><option value="0">En séance libre</option></select></label>
 <p id="d-state" role="status"></p><p id="d-error" class="error" role="alert"></p>
 <button id="d-add" class="primary">Ajouter ce document</button></form>
-<p class="dim">N'y mets pas le corrigé : l'étudiant reçoit le fichier entier. EduTerm cache le document avant le TP noté, mais une adresse web reste ouverte à tous ceux qui la connaissent.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression. Une adresse web échappe à cette protection. Une capture d'écran ou une photo restent possibles.</p></section>
+<p class="dim">N'y mets pas le corrigé : l'étudiant reçoit le fichier entier. EduTerm cache le document avant le TP noté, mais une adresse web reste ouverte à tous ceux qui la connaissent.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression, avec le nom et le matricule de l'étudiant en filigrane. Une adresse web échappe à la lecture seule. Une capture d'écran ou une photo restent possibles.</p></section>
 <form id="s-form" class="part" novalidate><h3>Des exercices différents pour chacun</h3>
 <p>Chaque étudiant reçoit une variante de chaque exercice, avec ses propres valeurs. Les variantes sont réparties également dans la classe.</p>
 <details><summary>Écrire des valeurs qui changent</summary><p>Dans un énoncé ou une réponse, <code>{port:8000-8999}</code> tire un nombre et <code>{fruit:pomme|poire|cerise}</code> un mot. Ensuite, <code>{port}</code> répète la même valeur dans la même variante. Les accolades du shell, comme <code>${HOME}</code> ou <code>{1..5}</code>, restent telles quelles.</p></details>
@@ -103,7 +114,7 @@ bash script.sh | grep -q Bonjour =&gt; Ton script doit afficher Bonjour</pre>
 <div class="controls"><button id="p-play" type="button" class="primary">Lire</button><label>Vitesse<select id="p-speed"><option value="1">× 1</option><option value="2">× 2</option><option value="5" selected>× 5</option><option value="10">× 10</option><option value="30">× 30</option></select></label><span id="p-time"></span></div>
 <div class="timeline"><div id="p-track" aria-hidden="true"></div><input id="p-range" type="range" min="0" step="1" aria-label="Position dans le TP"></div>
 <p id="p-now" class="dim"></p>
-<ul class="legend" aria-hidden="true"><li data-kind="collage">Collage</li><li data-kind="pause">Pause d'une minute ou plus</li><li data-kind="alerte">Alerte ou sortie de page</li><li data-kind="échec">Commande en échec</li><li data-kind="enseignant">Ta prise en main</li></ul>
+<ul class="legend" aria-hidden="true"><li data-kind="collage">Collage</li><li data-kind="pause">Pause d'une minute ou plus</li><li data-kind="alerte">Alerte ou sortie de page</li><li data-kind="échec">Commande en échec</li><li data-kind="enseignant">Ta prise en main</li><li data-kind="binôme">Frappe du binôme</li></ul>
 <h3>Moments du TP</h3>
 <ol id="p-marks"></ol>
 <p class="dim">Pendant la lecture, une attente de plus de 2 secondes est abrégée. Sur la frise, une pause occupe une minute au plus. Les heures viennent du navigateur de l'étudiant. Un collage ou une pause n'est pas une preuve de triche.</p>
@@ -125,6 +136,10 @@ bash script.sh | grep -q Bonjour =&gt; Ton script doit afficher Bonjour</pre>
 <p id="t-stats"></p>
 <div class="table"><table><thead><tr id="t-head"></tr></thead><tbody id="t-rows"></tbody></table></div>
 <p class="dim">Une seule note par étudiant et par séance. Un étudiant ne voit sa note, sa grille et ton commentaire que si tu lui envoies son retour. Le matricule est déclaré par l'étudiant : contrôle-le avant de reporter les notes.</p></dialog>
+<dialog id="copies" aria-labelledby="k-title"><div class="card-head"><h2 id="k-title">Comparer les copies</h2><span class="grow"></span><button id="k-close">Fermer</button></div>
+<p><strong>Une ressemblance n'est pas une preuve de fraude.</strong> Deux étudiants ont pu s'aider, suivre le même cours ou la même page web. Regarde les commandes et les heures, puis pose des questions à l'oral.</p>
+<p id="k-state" role="status"></p><ol id="k-list"></ol>
+<p id="k-rule" class="dim"></p><p class="dim">Une copie reformulée, avec d'autres noms de fichiers par exemple, n'apparaît pas ici. La liste montre des noms : ne la projette pas.</p></dialog>
 <dialog id="grid-edit" aria-labelledby="g-title"><form>
 <h2 id="g-title">Grille de notation</h2>
 <p class="dim">Chaque critère reçoit un niveau de 0 à 3 et vaut points × niveau / 3. Changer la grille recalcule les notes déjà données. Elle sera proposée pour tes prochaines séances.</p>

@@ -52,6 +52,8 @@ test("collage : un bloc de texte alerte, pas la frappe ni les touches spéciales
 test("le journal reçu est contrôlé", () => {
   assert.equal(validEvents([[0, 12, 5, 3, "l"]]), true);
   assert.equal(validEvents([[0, 12, 5, 3, null, 7]]), true);
+  assert.equal(validEvents([[0, 12, 5, 3, "l", "binôme"]]), true);
+  assert.equal(validEvents([[0, 12, 5, 3, "l", "enseignant"]]), false); // seul le relais attribue une touche à l'enseignant
   for (const bad of [[], "x", [[0, 1, 2, 3]], [[-1, 0, 0, 0, "a"]], [[0, 0, 0, 0, ""]], [[0, 0, 0, 0, null]], [[0, 0, 0, 0, "a", 1]]])
     assert.equal(validEvents(bad), false, JSON.stringify(bad));
   assert.equal(validFiles([["a", "644", "x"]]), true);

@@ -3,7 +3,7 @@ import { advance, buildFilm, shownAt } from "./film.js";
 import { formatLeft } from "./journal.js";
 import { $, el } from "./ui.js";
 
-const NAMES = { commande: "Commande", échec: "Échec", collage: "Collage", pause: "Pause", alerte: "Alerte", enseignant: "Enseignant" };
+const NAMES = { commande: "Commande", échec: "Échec", collage: "Collage", pause: "Pause", alerte: "Alerte", enseignant: "Enseignant", binôme: "Binôme" };
 const STEP = 1000;
 const hour = (t) => formatLeft(Math.floor(t / 1000) * 1000);
 

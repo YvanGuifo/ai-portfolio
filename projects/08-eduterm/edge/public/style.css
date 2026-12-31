@@ -139,10 +139,12 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 @media print { .sealed { display: none !important; } }
 #course-view { position: relative; }
 .pdf { position: absolute; inset: 0; display: flex; flex-direction: column; gap: .5rem; } /* hors du flux : le panneau garde sa hauteur, les pages défilent */
-.pdf .actions { align-items: center; }
+.pdf .actions { position: relative; z-index: 1; align-items: center; } /* au-dessus du filigrane */
 .pages { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); background: var(--line); }
 .sheet { position: relative; width: calc(100% * var(--zoom, 1)); margin-bottom: .5rem; overflow: hidden; background: #fff; }
 .sheet canvas { display: block; width: 100%; height: 100%; }
+.watermark { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.watermark > div { position: absolute; inset: -50%; display: flex; flex-wrap: wrap; gap: 5rem 3rem; align-content: flex-start; transform: rotate(-24deg); color: #808080; opacity: .28; font-weight: 600; white-space: nowrap; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #course-view .subject { position: relative; height: 100%; padding: 0 1rem 1rem 0; overflow: auto; }
 .clock { text-align: right; line-height: 1.1; }
@@ -200,7 +202,7 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 #empty { padding: 3rem 0; }
 #empty h2 { font-size: 2.4rem; margin-bottom: .5rem; }
 #model-note { margin-bottom: 1.25rem; }
-#model-note p, #models > p { margin-top: .4rem; }
+#model-note p, #models > p, #catalog > p { margin-top: .4rem; }
 #say form > * + * { margin-top: 1rem; }
 
 .solved { margin-bottom: 2rem; }
@@ -285,7 +287,14 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 .card-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 #attendance { width: min(60rem, 96vw); }
 #attendance > * + * { margin-top: 1rem; }
-#a-rows td { white-space: pre-line; }
+#a-rows td, #b-rows td { white-space: pre-line; }
+#bilan, #copies { width: min(66rem, 96vw); }
+:is(#bilan, #copies, #b-result) > * + * { margin-top: 1rem; }
+#bilan form { display: grid; gap: .75rem; justify-items: start; }
+#b-list label { margin: 0; }
+#b-list { max-height: 16rem; padding: 0; overflow: auto; list-style: none; }
+#k-list { display: grid; gap: .5rem; padding-left: 1.5rem; }
+#k-list summary { padding-block: .5rem; cursor: pointer; }
 .table { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: .55rem .75rem .55rem 0; text-align: left; border-bottom: 1px solid var(--line); }
@@ -309,7 +318,9 @@ th { border-bottom: 2px solid var(--ink); font-weight: 600; }
 #current ul { border: 0; }
 #current .dim { color: inherit; }
 #current h3 { font: 400 2.2rem/1.15 var(--display); }
-#models .session { grid-template-columns: minmax(0, 1fr) auto; }
+#models .session, #catalog .session { grid-template-columns: minmax(0, 1fr) auto; }
+#catalog .text { margin-top: .4rem; }
+#publish p, #seb p { margin-block: .6rem; }
 #s-list { display: grid; gap: .5rem; margin: 1rem 0; padding: 0; list-style: none; }
 #s-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 #share .error:not(:empty), #s-state:not(:empty) { margin-top: .75rem; }
@@ -375,6 +386,7 @@ dialog::backdrop { background: var(--shade); }
 #player [data-kind="alerte"] { --mark: var(--amber); }
 #player [data-kind="échec"] { --mark: var(--bad); }
 #player [data-kind="enseignant"] { --mark: var(--blue); }
+#player [data-kind="binôme"] { --mark: var(--ok); }
 #player [data-kind="pause"] { --mark: repeating-linear-gradient(135deg, var(--dim) 0 3px, var(--page) 3px 9px); }
 .legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; padding: 0; list-style: none; font-size: .95rem; }
 .legend li::before { content: ""; display: inline-block; width: .8rem; height: .8rem; margin-right: .45rem; background: var(--mark); }
@@ -473,8 +485,8 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   .list-view .line > :is(.last, .activity, .actions) { grid-column: 1 / -1; }
   .session { grid-template-columns: 5.5rem minmax(0, 1fr); }
   .session > .actions { grid-column: 2; justify-content: flex-start; max-width: none; }
-  #models .session { grid-template-columns: minmax(0, 1fr); }
-  #models .session > .actions { grid-column: 1; }
+  #models .session, #catalog .session { grid-template-columns: minmax(0, 1fr); }
+  :is(#models, #catalog) .session > .actions { grid-column: 1; }
   .others[open] { text-align: left; }
   .session .others .actions { justify-content: flex-start; }
 }

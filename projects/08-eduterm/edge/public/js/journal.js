@@ -123,16 +123,18 @@ const isInt = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
 
 /**
  * Événement : [marks, bytes, ms, attente, texte], ou […, null, id] pour une frappe de l'enseignant.
+ * En binôme, […, texte, "binôme"] : tapé par l'autre étudiant, selon le navigateur de celui dont c'est la machine.
  * `ms` part du début de la séance ; `attente` est le temps pris par l'affichage après la touche
  * précédente, donc la durée utile à la relecture (le temps de réflexion n'en fait pas partie).
  */
 // L'heure (e[2]) se compte depuis la création de la machine : une séance peut rouvrir des mois plus tard.
+export const MATE = "binôme";
 export function validEvents(events) {
   if (!Array.isArray(events) || events.length === 0 || events.length > 500) return false;
   return events.every((e) => {
     if (!Array.isArray(e) || !isInt(e[0], 1e7) || !isInt(e[1], 1e12) || !isInt(e[2], 1e11) || !isInt(e[3], 1e9)) return false;
     if (e[4] === null) return e.length === 6 && isInt(e[5], 1e9);
-    return e.length === 5 && typeof e[4] === "string" && e[4].length > 0 && e[4].length <= 20_000;
+    return (e.length === 5 || (e.length === 6 && e[5] === MATE)) && typeof e[4] === "string" && e[4].length > 0 && e[4].length <= 20_000;
   });
 }
 

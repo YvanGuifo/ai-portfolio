@@ -4,7 +4,7 @@
 <body class="teacher">
 <header class="bar"><a class="brand" href="/">EduTerm</a><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
 <div id="fold" class="fold"><button id="new" class="primary">Nouvelle séance</button>
-<nav class="rows" aria-labelledby="list-title"><h2 id="list-title">Mes séances</h2><a href="#current">En cours <span id="n-current">0</span></a><a href="#planned">Programmées <span id="n-planned">0</span></a><a href="#past">Passées <span id="n-past">0</span></a><a href="#models">Modèles de TP <span id="n-models">0</span></a></nav>
+<nav class="rows" aria-labelledby="list-title"><h2 id="list-title">Mes séances</h2><a href="#current">En cours <span id="n-current">0</span></a><a href="#planned">Programmées <span id="n-planned">0</span></a><a href="#past">Passées <span id="n-past">0</span></a><a href="#models">Modèles de TP <span id="n-models">0</span></a><a href="#catalog">Catalogue commun <span id="n-catalog">0</span></a><button id="to-bilan">Bilan du semestre</button></nav>
 <div class="rows"><h2>Mon compte</h2><p id="login" class="state"></p><a id="admin" href="/admin" hidden>Administration</a><button id="password">Changer de mot de passe</button><button id="logout">Se déconnecter</button></div>
 <div class="theme" role="group" aria-label="Affichage"><button type="button" data-mode-set="light">Clair</button><button type="button" data-mode-set="dark">Sombre</button></div></div></header>
 <main>
@@ -16,6 +16,9 @@
 <section id="planned" class="sessions" hidden><h2>Programmées</h2><ul></ul></section>
 <section id="past" class="sessions" hidden><h2>Passées</h2><ul></ul></section>
 <section id="models" class="sessions" hidden><h2>Modèles de TP</h2><p class="dim">Un modèle garde les cours, le sujet, la grille et la durée, sans étudiants. Il ne s'efface pas tout seul.</p><ul></ul></section>
+<section id="catalog" class="sessions"><h2>Catalogue commun</h2><p class="dim">Des modèles de TP mis à disposition par les enseignants du site. Une copie est à toi : tu peux la modifier, et l'original ne change pas. EduTerm ne relit pas ce contenu.</p>
+<p id="catalog-none" class="dim" hidden>Le catalogue est vide. Pour y mettre un TP, garde une séance comme modèle avec « Réutiliser », puis choisis « Publier au catalogue » dans ses autres actions.</p>
+<p id="catalog-state" role="status"></p><p id="catalog-error" class="error" role="alert"></p><ul></ul></section>
 </main>
 <dialog id="edit" aria-labelledby="edit-title"><form>
 <h2 id="edit-title"></h2>
@@ -34,6 +37,14 @@
 <p class="error" role="alert"></p>
 <div class="actions"><button class="primary">Enregistrer</button><button id="edit-close" type="button">Fermer</button></div>
 </form></dialog>
+<dialog id="publish" aria-labelledby="p-title"><form>
+<h2 id="p-title"></h2>
+<p>Tous les enseignants qui ont un compte sur ce site pourront en prendre une copie complète : cours, sujet, exercices, <strong>réponses attendues</strong> et grille. Ils verront aussi ton identifiant.</p>
+<label>À quoi sert ce TP : niveau, notions, matériel. 500 caractères au plus<textarea name="note" rows="4" maxlength="500" required></textarea></label>
+<p class="dim">Ne publie pas un sujet d'examen encore à venir, ni un document dont tu n'as pas les droits. Tes changements suivants valent aussi pour les prochaines copies. Tu peux le retirer à tout moment, mais pas les copies déjà prises.</p>
+<p class="error" role="alert"></p>
+<div class="actions"><button class="primary">Publier</button><button id="publish-close" type="button">Annuler</button></div>
+</form></dialog>
 <dialog id="share" aria-labelledby="s-title"><form>
 <h2 id="s-title"></h2>
 <ul id="s-list"></ul>
@@ -51,6 +62,14 @@
 <p class="error" role="alert"></p>
 <div class="actions"><button class="danger">Supprimer définitivement</button><button id="remove-close" type="button">Annuler</button></div>
 </form></dialog>
+<dialog id="bilan" aria-labelledby="bilan-title"><div class="card-head"><h2 id="bilan-title">Bilan du semestre</h2><span class="grow"></span><button id="b-close">Fermer</button></div>
+<form><p>Coche les séances d'un même groupe : EduTerm rassemble les notes et les présences de chaque étudiant, reconnu par son matricule.</p>
+<p id="b-none" class="dim">Aucune séance avec des étudiants pour l'instant.</p><ul id="b-list"></ul>
+<p class="error" role="alert"></p><button class="primary">Faire le bilan</button></form>
+<section id="b-result" aria-labelledby="b-title" hidden><div class="card-head"><h3 id="b-title" tabindex="-1"></h3><span class="grow"></span><button id="b-save">Exporter en CSV</button></div>
+<div class="table"><table><thead><tr id="b-head"></tr></thead><tbody id="b-rows"></tbody></table></div>
+<p class="dim">La moyenne porte sur les notes complètes, ramenées à 20, et chaque séance compte autant : applique toi-même tes coefficients. Une absence ne compte pas pour zéro. Une séance effacée n'apparaît plus ici.</p>
+<p class="dim">Le nom et le matricule sont déclarés par l'étudiant. Un matricule mal tapé crée une ligne de plus.</p></section></dialog>
 <dialog id="secret" aria-labelledby="secret-title"><form>
 <h2 id="secret-title">Changer de mot de passe</h2>
 <input name="login" autocomplete="username" hidden>

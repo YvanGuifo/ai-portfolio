@@ -8,15 +8,15 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 | Moment | Fonctionnalités |
 |---|---|
 | [1. Compte enseignant](#1-compte-enseignant) | compte sans e-mail, code de secours, changement de mot de passe, administrateur, quota du jour |
-| [2. Séances](#2-séances) | création, horaire, fin réelle, prolongation, nouvelles dates, décors, modèles, réutilisation, partage |
+| [2. Séances](#2-séances) | création, horaire, fin réelle, prolongation, nouvelles dates, décors, modèles, réutilisation, catalogue commun, partage |
 | [3. Étudiants](#3-étudiants) | lien de la classe, liste officielle, matricule, présence, code de reprise |
 | [4. Poste Linux](#4-poste-linux-de-létudiant) | terminal complet dans l'onglet, commandes installées, reprise après rechargement |
-| [5. Suivi en direct](#5-suivi-en-direct) | liste, écrans, prise en main, signaux, mains levées, messages, sorties de page |
+| [5. Suivi en direct](#5-suivi-en-direct) | liste, écrans, prise en main, signaux, mains levées, messages, sorties de page, travail en binôme |
 | [6. Cours et sujets](#6-cours-et-sujets) | documents, sujet commun, exercices individualisés, exercices vérifiés |
-| [7. TP noté](#7-tp-noté) | machine neuve, chronomètre, temps majoré, remise automatique, alertes, questions à la remise |
-| [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail |
+| [7. TP noté](#7-tp-noté) | machine neuve, chronomètre, temps majoré, remise automatique, alertes, Safe Exam Browser, questions à la remise |
+| [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail, copies qui se ressemblent |
 | [9. Notation](#9-notation) | grille modifiable, notes, statistiques, export CSV |
-| [10. Après la séance](#10-après-la-séance) | export des travaux, séance suivante, suppression, effacement automatique |
+| [10. Après la séance](#10-après-la-séance) | export des travaux, bilan du semestre, séance suivante, suppression, effacement automatique |
 | [11. Interface](#11-interface) | clair et sombre, petits écrans, clavier |
 | [12. Version serveur](#12-version-serveur-docker) | conteneurs, tableau de bord, administration |
 
@@ -59,6 +59,10 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
   la suppression ou l'effacement de la séance d'origine.
 - **Réutiliser** pour un autre groupe : cours, sujet, grille et durée sont copiés, jamais les étudiants ni leurs travaux.
   Chaque copie est indépendante du modèle.
+- **Catalogue commun** : un enseignant y publie un modèle de TP, avec quelques lignes pour ses collègues ; les autres en prennent une copie, qu'ils
+  modifient librement. L'original ne change pas, et une copie déjà prise reste après un retrait. Tous les comptes enseignants du site voient
+  l'identifiant de l'auteur et, dans leur copie, les réponses attendues : ne pas y mettre un sujet d'examen à venir. L'auteur retire son
+  modèle quand il veut, l'administrateur aussi. 500 modèles au plus. EduTerm ne relit pas ce contenu.
 - **Partager** avec 10 collègues au plus, par leur identifiant EduTerm. Un collègue suit la classe, prend la main, gère les
   cours, lance un TP noté, note et exporte. Seul le propriétaire modifie, partage ou supprime la séance, ou supprime un étudiant. L'accès
   se retire à tout moment, et un collègue peut quitter la séance de lui-même. Il n'y a qu'une note par étudiant : si deux
@@ -124,6 +128,12 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Sorties de la page** de plus de 2 secondes : signalées en direct, avec leur durée, en distinguant un onglet quitté d'une
   autre fenêtre utilisée. Les cours ouverts sont notés aussi. L'adresse visitée ailleurs reste inconnue, et une sortie
   n'est pas une preuve de fraude.
+- **Travail en binôme**, en séance libre : l'enseignant réunit deux étudiants sur une seule machine. Ils voient le même écran et tapent tous les
+  deux, chacun sur son ordinateur. Le travail et le sujet sont communs, chacun garde sa note.
+  - La machine tourne dans la page de l'un des deux : s'il s'absente, l'autre attend son retour. La machine de l'autre est gardée à part, et il la retrouve à la séparation.
+  - Chacun emporte le travail commun à la « Séance suivante », si le binôme n'a pas été séparé avant.
+  - Le film du travail montre quand l'autre étudiant tape, selon la page de celui qui a la machine : c'est une indication, pas une preuve.
+  - Un TP noté reste individuel : le binôme se sépare au démarrage, et chacun reçoit sa machine.
 
 | Tous les écrans, mode sombre | Prise en main |
 |---|---|
@@ -138,6 +148,8 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
   exercices d'un TP noté ne se copient pas, ne s'impriment pas et ne se téléchargent pas. L'étudiant les lit seulement dans
   EduTerm. Une adresse web échappe à cette protection, et l'enseignant en est averti. Une capture d'écran, une photo ou les
   outils de développement du navigateur restent possibles.
+- **Filigrane** : le nom et le matricule de l'étudiant s'affichent en travers de tout document d'un TP noté, adresse web comprise. Une
+  photo du sujet dit donc de quel écran elle vient. Cela dissuade sans empêcher : une photo se recadre, et le nom est celui que l'étudiant a déclaré.
 - **Un document comme sujet**, pour toute la classe et dans les mêmes formats : il s'ouvre seul à côté du terminal, en séance
   libre ou pendant un TP noté. Le sujet d'un TP noté reste caché avant le début et disparaît à la fin. Une adresse web reste
   toutefois ouverte à tous ceux qui la connaissent. Ce document compte dans les 10 de la séance.
@@ -167,6 +179,14 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Remise** par l'étudiant quand il a fini, ou automatique à la fin du temps, même si l'enseignant a fermé son onglet.
 - **Alertes** : collage, déconnexion, sortie de la page, touches envoyées en décalage ou après la fin, frappe attribuée à tort
   à l'enseignant. Une alerte est un signal à examiner, pas une preuve.
+- **Safe Exam Browser exigé**, au choix : l'enseignant colle la clé de configuration (« Config Key ») de son fichier SEB, 5 au plus. Un étudiant dont la page
+  n'apporte pas cette clé ne reçoit ni machine, ni sujet, ni document pendant l'épreuve. Il est prévenu dès la séance libre, et l'enseignant voit
+  qui n'est pas prêt.
+  - « Autoriser sans SEB » laisse entrer un étudiant, par exemple si son ordinateur ne peut pas installer SEB : il n'existe pas pour Linux.
+  - La clé change dès que le fichier est modifié, et le réglage n'est pas repris par « Réutiliser ».
+  - Il faut SEB 3.4 sous Windows ou 3.0 sous macOS et iOS, au moins ([documentation](https://safeexambrowser.org/developer/seb-config-key.html)).
+  - Ce contrôle élève la barrière sans la rendre infranchissable : un étudiant habile qui sait lire le fichier SEB peut calculer la clé. **Il a été
+    essayé avec une imitation de SEB, pas encore avec le vrai logiciel** : faire un essai avant une épreuve.
 - **Explique ton travail**, coché par défaut : à la remise, 3 questions sur les propres commandes de l'étudiant (en expliquer une, trouver
   la cause d'une erreur ou justifier un choix, prévoir l'effet d'un changement). Il a 6 minutes, majorées comme son épreuve,
   et le TP rendu ne change plus.
@@ -193,6 +213,12 @@ Une surveillance en salle reste nécessaire : EduTerm ne voit ni un téléphone,
 Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, ou d'un ordinateur surchargé. L'image Linux ne doit pas
 être reconstruite entre un TP noté et sa vérification.
 
+- **Comparer les copies** : les paires d'étudiants qui partagent des suites de 3 commandes, ou des commandes en échec identiques, que
+  presque personne d'autre n'a tapées. Les commandes communes s'affichent avec l'heure de chacun. Ce que tape plus de 10 % de la classe
+  (et plus de 2 étudiants) est écarté : cela vient sans doute de l'énoncé. L'idée est celle de MOSS
+  ([Schleimer, Wilkerson et Aiken, 2003](https://doi.org/10.1145/872757.872770)), simplifiée. Ce seuil est un choix d'EduTerm, pas un résultat
+  de l'étude, et il n'a pas été mesuré sur une vraie classe. **Une ressemblance n'est pas une preuve de fraude**, et une copie reformulée passe inaperçue.
+
 ## 9. Notation
 
 - **Fiche de notation** à côté du travail : un niveau de 0 à 3 par critère, qui vaut points × niveau / 3, et un commentaire.
@@ -218,6 +244,10 @@ Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, o
 - **Séance suivante**, pour le même groupe : chacun retrouve ses fichiers dans un Linux neuf, même sur un autre ordinateur, avec
   son matricule et son code de reprise. Un absent reprend son travail d'avant. Un TP noté part toujours d'une
   machine vide, et son contenu n'est jamais repris. Limite : 1 Mo compressé par étudiant.
+- **Bilan du semestre**, dans « Mes séances » : l'enseignant coche les séances d'un groupe et obtient, pour chaque étudiant, ses notes, ses
+  présences et sa moyenne sur 20, avec un export CSV. L'étudiant est reconnu par son matricule, même s'il a écrit son nom autrement. Seules les
+  notes complètes comptent, chaque séance pèse autant, et une absence ne vaut pas zéro. Les séances partagées par un collègue sont comprises ;
+  une séance effacée ne l'est plus.
 - **Supprimer une séance** et tout ce que les étudiants y ont laissé. Impossible pendant un TP noté.
 - **Effacement automatique**, au choix : jamais (réglage de départ), ou 30, 90, 180 ou 365 jours après la fin. La date
   s'affiche dans la liste, en rouge les 7 derniers jours ; aucun courriel ne prévient. L'effacement a lieu
