@@ -15,7 +15,10 @@ export class Account extends DurableObject {
 
   #account() {
     if (!this.#sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'account'").toArray().length) return null;
-    return this.#sql.exec("SELECT * FROM account").one();
+    const account = this.#sql.exec("SELECT * FROM account").one();
+    if ("disabled" in account) return account;
+    this.#sql.exec("ALTER TABLE account ADD COLUMN disabled INTEGER DEFAULT 0"); // comptes d'avant la suspension
+    return { ...account, disabled: 0 };
   }
 
   /** `token` ouvre les séances de l'enseignant. Il ne sort jamais du relais. */
@@ -26,9 +29,9 @@ export class Account extends DurableObject {
     if (this.#account()) return { error: "cet identifiant est déjà pris", status: 409 };
     this.ctx.storage.transactionSync(() => {
       this.#sql.exec(`
-        CREATE TABLE account (salt TEXT, proof TEXT, rescue TEXT, token TEXT, failures INTEGER, since INTEGER);
+        CREATE TABLE account (salt TEXT, proof TEXT, rescue TEXT, token TEXT, failures INTEGER, since INTEGER, disabled INTEGER);
         CREATE TABLE sessions (hash TEXT PRIMARY KEY, seen INTEGER);`);
-      this.#sql.exec("INSERT INTO account VALUES (?, ?, ?, ?, 0, 0)", salt, proofHash, rescueHash, randomText(40));
+      this.#sql.exec("INSERT INTO account VALUES (?, ?, ?, ?, 0, 0, 0)", salt, proofHash, rescueHash, randomText(40));
     });
     return { ...(await this.#open()), rescue };
   }
@@ -56,7 +59,7 @@ export class Account extends DurableObject {
 
   async whois(session, renew = false) {
     const account = this.#account();
-    if (!account || !session) return null;
+    if (!account || !session || account.disabled) return null;
     const hash = await hashToken(session);
     const found = this.#sql.exec("SELECT seen FROM sessions WHERE hash = ?", hash).toArray()[0];
     if (!found || found.seen < Date.now() - SESSION_MS) return null;
@@ -66,7 +69,28 @@ export class Account extends DurableObject {
 
   /** Pour partager une séance avec ce compte. Comme ailleurs, le jeton reste dans le relais. */
   token() {
-    return this.#account()?.token ?? null;
+    const account = this.#account();
+    return account && !account.disabled ? account.token : null;
+  }
+
+  isDisabled() {
+    return Boolean(this.#account()?.disabled);
+  }
+
+  /** Nouveau code de secours, à remettre à l'enseignant : l'ancien ne marche plus, et le mot de passe reste inconnu. */
+  async renewRescue() {
+    if (!this.#account()) return null;
+    const rescue = randomText(20);
+    this.#sql.exec("UPDATE account SET rescue = ?, failures = 0", await hashToken(this.#account().salt + rescue));
+    return { rescue };
+  }
+
+  /** Suspend ou rend l'accès. Les séances et les travaux restent, et les étudiants continuent. */
+  setDisabled(disabled) {
+    if (!this.#account()) return null;
+    this.#sql.exec("UPDATE account SET disabled = ?", Number(disabled));
+    if (disabled) this.#sql.exec("DELETE FROM sessions");
+    return {};
   }
 
   async logout(session) {
@@ -93,7 +117,7 @@ export class Account extends DurableObject {
     else this.#sql.exec("UPDATE account SET failures = 1, since = ?", Date.now());
     if (!(await sameSecret(await hashToken(account.salt + secret), account[column]))) return WRONG;
     this.#sql.exec("UPDATE account SET failures = 0");
-    return null;
+    return account.disabled ? { error: "ce compte est suspendu : vois avec l'administrateur d'EduTerm", status: 403 } : null;
   }
 
   async #change(proof, rescue = null) {

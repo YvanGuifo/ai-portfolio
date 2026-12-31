@@ -8,6 +8,7 @@ import { HTML, MAX_COURSES } from "../public/js/course.js";
 import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels, feedback } from "../public/js/grades.js";
 import { draw, parseChecks, randomInt } from "../public/js/subject.js";
+import { JOURNAL, Log } from "./log.js";
 import { answerTime, answered, chooseQuestions, shownQuiz } from "./questions.js";
 import { hashToken, randomText } from "./secrets.js";
 
@@ -50,12 +51,27 @@ const SUBJECTS = "CREATE TABLE subjects (student INTEGER, run INTEGER, data TEXT
 // Exercices vérifiés en séance libre : dernier essai de chaque étudiant, et heure de la première réussite.
 const RESULTS = `CREATE TABLE results (student INTEGER, exercise TEXT, variant TEXT, passed INTEGER, tries INTEGER, done INTEGER,
   PRIMARY KEY (student, exercise)) WITHOUT ROWID;`;
+const REPORT_EVERY = 100; // écritures et requêtes entre deux déclarations de consommation
+const WRITE_MS = 5000; // une écriture pour toute la classe, au plus toutes les 5 s
 const MAX_TRIES = 500; // un envoi en boucle ne doit pas user le quota d'écriture
 
 export class Room extends DurableObject {
+  #spent = { written: 0, messages: 0, requests: 0, ms: 0 };
+  #lastEvent = 0;
+  #log = null;
+  #timer = null;
+
   constructor(ctx, env) {
     super(ctx, env);
-    this.sql = ctx.storage.sql;
+    // Même usage que ctx.storage.sql, en comptant les lignes écrites : c'est le quota gratuit le plus serré.
+    this.sql = {
+      exec: (query, ...params) => {
+        const cursor = ctx.storage.sql.exec(query, ...params);
+        const rows = cursor.toArray();
+        this.#spent.written += cursor.rowsWritten;
+        return rows;
+      },
+    };
     // Classes créées avant l'ajout de la durée, puis des horaires.
     if (this.#exists()) {
       if (!this.#one("SELECT 1 FROM pragma_table_info('alerts') WHERE name = 'soft'"))
@@ -87,6 +103,8 @@ export class Room extends DurableObject {
       }
       if (!columns.includes("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT");
       if (!columns.includes("upcoming")) this.sql.exec(`ALTER TABLE room ADD COLUMN upcoming TEXT; ALTER TABLE students ADD COLUMN reason TEXT; ${FEEDBACK}`);
+      if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'journal'")) this.sql.exec(JOURNAL);
+      this.#log = new Log(this.sql.exec);
       if (!columns.includes("dates")) {
         this.sql.exec("ALTER TABLE room ADD COLUMN dates TEXT");
         this.#schedule(); // l'heure de fin compte maintenant
@@ -95,7 +113,24 @@ export class Room extends DurableObject {
   }
 
   #all(query, ...params) {
-    return this.sql.exec(query, ...params).toArray();
+    return this.sql.exec(query, ...params);
+  }
+
+  /** Compte un événement reçu. La séance reste active, donc facturée, jusqu'à 10 s après le dernier. */
+  #count(kind) {
+    const now = Date.now();
+    this.#spent[kind] += 1;
+    this.#spent.ms += Math.min(now - this.#lastEvent, 10_000);
+    this.#lastEvent = now;
+    if (this.#spent.written + this.#spent.requests + this.#spent.messages / 20 >= REPORT_EVERY) this.#report();
+  }
+
+  #report() {
+    const { written, messages, requests, ms } = this.#spent;
+    this.#spent = { written: 0, messages: 0, requests: 0, ms: 0 };
+    const site = this.env.SITE.get(this.env.SITE.idFromName("site"));
+    const sent = site.spend({ written, requests: requests + Math.ceil(messages / 20), seconds: Math.round(ms / 1000) });
+    this.ctx.waitUntil(sent.catch((error) => console.error("consommation non déclarée", error)));
   }
 
   #one(query, ...params) {
@@ -112,17 +147,23 @@ export class Room extends DurableObject {
 
   #run(student) {
     const run = this.#one("SELECT * FROM runs WHERE student = ? ORDER BY run DESC LIMIT 1", student);
-    // Déduit du journal : chaque ligne écrite ou lue compte dans le quota gratuit de Cloudflare.
-    return run && { ...run, next: this.#next("batches", "seq", student, run.run) };
+    return run && { ...run, next: this.#log.next("keys", student, run.run) };
   }
 
-  /** Numéro suivant dans une table ordonnée par (student, run, numéro) : ne lit qu'une ligne. */
-  #next(table, column, student, run) {
-    return this.#one(
-      `SELECT coalesce(max(${column}), -1) + 1 AS n FROM ${table} WHERE student = ? AND run = ?`,
-      student,
-      run,
-    ).n;
+  #nextAlert(student, run) {
+    return this.#one("SELECT coalesce(max(id), -1) + 1 AS n FROM alerts WHERE student = ? AND run = ?", student, run).n;
+  }
+
+  /** Écrit le journal en attente, puis confirme aux étudiants : avant, leur navigateur garde sa copie. */
+  #write() {
+    clearTimeout(this.#timer);
+    this.#timer = null;
+    for (const [student, run] of this.#log?.write() ?? [])
+      this.#toStudent(student, { t: "ack", run, next: this.#log.next("keys", student, run) });
+  }
+
+  #writeSoon() {
+    this.#timer ??= setTimeout(() => this.#write(), WRITE_MS);
   }
 
   /** Les lignes `soft` renseignent sur la navigation sans compter comme alertes. */
@@ -149,6 +190,7 @@ export class Room extends DurableObject {
         CREATE TABLE teacher_keys (id INTEGER PRIMARY KEY, student INTEGER, run INTEGER, data TEXT, used INTEGER);
         CREATE TABLE alerts (student INTEGER, run INTEGER, id INTEGER, ts INTEGER, kind TEXT, detail TEXT, soft INTEGER,
           PRIMARY KEY (student, run, id)) WITHOUT ROWID;
+        ${JOURNAL}
         ${VISITS_AND_WORKS}
         ${MESSAGES}
         ${MARKS}
@@ -171,6 +213,7 @@ export class Room extends DurableObject {
       scene,
       JSON.stringify(later),
     );
+    this.#log = new Log(this.sql.exec);
     this.#keep(until, keep);
   }
 
@@ -285,6 +328,7 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ role: "closed" });
       ws.close(4001, "accès retiré");
     }
+    this.#audience();
   }
 
   /** Garde la séance `days` jours après la fin de sa dernière date, ou sans limite si `days` est null. */
@@ -435,7 +479,9 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ role: "closed" });
       ws.close(4001, "non inscrit");
     }
+    this.#write();
     this.ctx.storage.transactionSync(() => {
+      this.#log.pack(); // une ligne du journal mêle toute la classe
       for (const table of ["runs", "batches", "commands", "teacher_keys", "alerts", "visits", "works", "messages", "marks", "feedback", "subjects", "results"])
         this.sql.exec(`DELETE FROM ${table} WHERE student = ?`, id);
       this.sql.exec("DELETE FROM students WHERE id = ?", id);
@@ -450,6 +496,8 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ role: "closed" }); // plus aucune table où noter son départ
       ws.close(4001, "supprimée");
     }
+    clearTimeout(this.#timer);
+    this.#timer = this.#log = null;
     await this.ctx.storage.deleteAll(); // l'alarme comprise
     return {};
   }
@@ -523,10 +571,8 @@ export class Room extends DurableObject {
       final: run.final ? JSON.parse(run.final) : null,
       quiz: run.quiz ? JSON.parse(run.quiz) : null,
       messages: this.#all("SELECT id, ts, text, reply, replied FROM messages WHERE student = ? ORDER BY id", student),
-      events: this.#events(...where),
-      commands: this.#all("SELECT ts, record FROM commands WHERE student = ? AND run = ? ORDER BY id", ...where).map(
-        (c) => ({ ts: c.ts, ...JSON.parse(c.record) }),
-      ),
+      events: this.#log.events(...where),
+      commands: this.#log.commands(...where),
       alerts: this.#all("SELECT ts, kind, detail FROM alerts WHERE student = ? AND run = ? ORDER BY id", ...where),
     };
   }
@@ -800,6 +846,7 @@ export class Room extends DurableObject {
 
   /** Travail envoyé par l'étudiant : une seule fois pour un TP noté, et seulement après la remise. */
   async saveWork(token, runNumber, kind, data) {
+    this.#count("requests");
     const digest = await hashToken(token);
     const student = this.#exists() && this.#one("SELECT id FROM students WHERE token = ?", digest);
     if (!student) return { error: "accès refusé", status: 403 };
@@ -809,15 +856,20 @@ export class Room extends DurableObject {
       // Accepté aussi pour la machine précédente : un TP noté vient peut-être de la remplacer.
       if (this.#one("SELECT graded FROM runs WHERE student = ? AND run = ?", student.id, runNumber)?.graded !== 0)
         return { error: "travail refusé", status: 409 };
-      this.sql.exec("INSERT OR REPLACE INTO works VALUES (?, ?, ?, ?)", student.id, runNumber, kind, data);
+      this.#keepWork(student.id, runNumber, kind, data);
       return {};
     }
     const run = this.#run(student.id);
     if (run.run !== runNumber || (run.graded && (!run.submitted || this.#works(student.id, run.run).includes(kind))))
       return { error: "travail refusé", status: 409 };
-    this.sql.exec("INSERT OR REPLACE INTO works VALUES (?, ?, ?, ?)", student.id, run.run, kind, data);
+    this.#keepWork(student.id, run.run, kind, data);
     this.#toTeachers({ t: "work", s: student.id, kind });
     return {};
+  }
+
+  /** Remplace sur place : une ligne écrite au lieu de quatre avec REPLACE et l'index. */
+  #keepWork(...work) {
+    this.sql.exec("INSERT INTO works VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data", ...work);
   }
 
   async work(token, student, kind) {
@@ -859,12 +911,6 @@ export class Room extends DurableObject {
     return this.#exists() && Boolean(this.#one("SELECT 1 FROM teachers WHERE token = ?", digest));
   }
 
-  #events(student, run) {
-    return this.#all("SELECT events FROM batches WHERE student = ? AND run = ? ORDER BY seq", student, run).flatMap(
-      (b) => JSON.parse(b.events),
-    );
-  }
-
   #newRun(student) {
     const previous = this.#run(student);
     const { began } = this.#room();
@@ -885,6 +931,7 @@ export class Room extends DurableObject {
 
   // ------------------------------------------------------------------ WebSocket
   async fetch(request) {
+    this.#count("requests");
     const role = request.headers.get("X-Role");
     const token = request.headers.get("X-Token");
     // Un refus ferait revenir sans fin une page restée ouverte : on lui dit d'arrêter.
@@ -920,7 +967,7 @@ export class Room extends DurableObject {
     if (role === "teacher") {
       this.#send(server, { t: "access", mine: who.mine, model: Boolean(this.#room().model) });
       server.send(JSON.stringify(this.#roster()));
-      for (const s of this.ctx.getWebSockets("student")) this.#send(s, { t: "sync" });
+      for (const s of this.ctx.getWebSockets("student")) this.#send(s, { t: "sync", on: true });
     } else {
       this.#hello(server, who.id);
       this.#toTeachers(this.#roster());
@@ -955,7 +1002,7 @@ export class Room extends DurableObject {
 
   /** Ligne de navigation. Un étudiant qui en envoie sans fin ne doit ni vider le quota, ni le faire en silence. */
   #trail(student, run, kind, detail, soft) {
-    const n = this.#next("alerts", "id", student, run.run);
+    const n = this.#nextAlert(student, run.run);
     if (n > MAX_TRAIL) return null;
     if (n === MAX_TRAIL) {
       this.#alert(student, run.run, "suivi de navigation plein", "les sorties suivantes ne sont plus notées");
@@ -996,6 +1043,7 @@ export class Room extends DurableObject {
       this.#arrive(who);
       ws.serializeAttachment(who);
     }
+    this.#write(); // la page efface sa copie de ce que `next` annonce
     const run = this.#run(id);
     const { title, ask, scene } = this.#room();
     const { name, hand, code, reason } = this.#one("SELECT name, hand, code, reason FROM students WHERE id = ?", id);
@@ -1016,9 +1064,10 @@ export class Room extends DurableObject {
       quiz: this.#quiz(run),
       saved: this.#works(id, run.run),
       next: run.next,
-      events: this.#events(id, run.run),
-      commands: this.#next("commands", "id", id, run.run),
+      events: this.#log.events(id, run.run),
+      commands: this.#log.next("cmds", id, run.run),
       control: this.#controlled(id),
+      seen: this.#watchers(),
       hand,
       reason: JSON.parse(reason),
       feedback: this.#feedback(id),
@@ -1026,6 +1075,15 @@ export class Room extends DurableObject {
       courses: this.#courses(),
       subject: this.#handOut(id),
     });
+  }
+
+  #watchers() {
+    return this.ctx.getWebSockets("teacher").some((w) => w.readyState === WebSocket.OPEN && w.deserializeAttachment()?.role === "teacher");
+  }
+
+  /** Sans enseignant devant la page, les écrans ne partent plus : chaque envoi entame le quota. */
+  #audience() {
+    if (!this.#watchers()) for (const s of this.ctx.getWebSockets("student")) this.#send(s, { t: "sync", on: false });
   }
 
   #controlled(id) {
@@ -1052,12 +1110,11 @@ export class Room extends DurableObject {
 
   /** Avancée visible sans exercices : commandes tapées, échecs récents, dernière activité. */
   #progress(id, run, came = 0) {
-    const last = this.#one("SELECT ts FROM batches WHERE student = ? AND run = ? ORDER BY seq DESC LIMIT 1", id, run.run)?.ts ?? 0;
-    const recent = this.#all("SELECT ts, record FROM commands WHERE student = ? AND run = ? ORDER BY id DESC LIMIT 10", id, run.run)
-      .map((c) => ({ ts: c.ts, ...JSON.parse(c.record) }));
+    const last = this.#log.last(id, run.run);
+    const recent = this.#log.commands(id, run.run, 10).reverse();
     return {
       last: Math.max(last, run.start, came),
-      done: this.#next("commands", "id", id, run.run),
+      done: this.#log.next("cmds", id, run.run),
       fails: failures(recent.map((c) => c.code)),
       blocks: recent.reduceRight(addBlock, []),
     };
@@ -1113,7 +1170,7 @@ export class Room extends DurableObject {
 
   #alert(student, run, kind, detail = "", soft = false) {
     const ts = Date.now();
-    const id = this.#next("alerts", "id", student, run);
+    const id = this.#nextAlert(student, run);
     this.sql.exec(
       "INSERT INTO alerts (student, run, id, ts, kind, detail, soft) VALUES (?, ?, ?, ?, ?, ?, ?)",
       student,
@@ -1129,6 +1186,7 @@ export class Room extends DurableObject {
   }
 
   webSocketMessage(ws, message) {
+    this.#count("messages");
     const who = ws.deserializeAttachment();
     const size = typeof message === "string" ? message.length : message.byteLength;
     if (size > MAX_MESSAGE) return ws.close(1009, "message trop long");
@@ -1149,12 +1207,15 @@ export class Room extends DurableObject {
     const who = ws.deserializeAttachment();
     ws.serializeAttachment({ role: "closed" });
     if (who?.role === "teacher" && who.control) this.#control(who.control, false);
+    if (who?.role === "teacher") this.#audience();
     if (who?.role === "student") {
+      this.#write(); // sa page est peut-être fermée : elle n'en a plus de copie
       this.#leave(who);
       const run = this.#run(who.id);
       if (run.graded && !run.submitted) this.#alert(who.id, run.run, "déconnexion", "page fermée ou réseau coupé");
       this.#toTeachers(this.#roster());
     }
+    if (!this.ctx.getWebSockets().some((w) => w.readyState === WebSocket.OPEN)) this.#report(); // la mémoire va disparaître
   }
 
   webSocketError(ws) {
@@ -1191,7 +1252,7 @@ export class Room extends DurableObject {
   }
 
   #ask(id, run) {
-    const commands = this.#all("SELECT record FROM commands WHERE student = ? AND run = ? ORDER BY id", id, run).map((c) => JSON.parse(c.record));
+    const commands = this.#log.commands(id, run);
     const typed = this.#all("SELECT data FROM teacher_keys WHERE student = ? AND run = ? ORDER BY id", id, run).map((k) => k.data).join("");
     const questions = chooseQuestions(commands, typed, randomInt);
     const { extra } = this.#one("SELECT extra FROM students WHERE id = ?", id);
@@ -1289,15 +1350,15 @@ export class Room extends DurableObject {
     const run = this.#open(id, data.run);
     if (!run) return;
     if (data.t === "keys") this.#keys(ws, id, run, data);
-    else if (data.t === "cmds") this.#commands(id, run, data);
+    else if (data.t === "cmds") this.#commands(ws, id, run, data);
     else if (data.t === "submit") this.#submit(ws, id, run, data);
     else if (data.t === "course") this.#reading(id, run, data);
     else if (data.t === "check") this.#checked(id, run, data);
   }
 
-  #keys(ws, id, run, { seq, events }) {
+  #keys(ws, id, run, { seq, events, now: urgent }) {
     if (!Number.isInteger(seq) || !validEvents(events)) return ws.close(1008, "journal invalide");
-    if (seq < run.next) return this.#send(ws, { t: "ack", run: run.run, next: run.next }); // déjà reçu
+    if (seq < run.next) return this.#send(ws, { t: "ack", run: run.run, next: this.#log.next("keys", id, run.run, true) }); // déjà reçu
     if (seq > run.next) return this.#send(ws, { t: "resend", run: run.run, next: run.next });
     const now = Date.now();
     if (this.#closed() && run.start + events.at(-1)[2] > this.#lastEnd() + AFTER_END_MS) return; // tapé après la fin
@@ -1317,8 +1378,10 @@ export class Room extends DurableObject {
       if (key) stored.push([...e.slice(0, 4), key.data, "enseignant"]);
       else this.#alert(id, run.run, "journal falsifié", "frappe attribuée à tort à l'enseignant");
     }
-    this.sql.exec("INSERT INTO batches VALUES (?, ?, ?, ?, ?)", id, run.run, seq, now, JSON.stringify(stored));
-    this.#send(ws, { t: "ack", run: run.run, next: seq + 1 });
+    if (this.#log.heavy(JSON.stringify(stored).length)) this.#write();
+    this.#log.add("keys", id, run.run, seq, stored);
+    if (urgent === true) this.#write();
+    else this.#writeSoon();
     this.#toTeachers({ t: "active", s: id, ts: now });
     if (!run.graded) return;
     for (const e of stored)
@@ -1332,28 +1395,23 @@ export class Room extends DurableObject {
 
   // `from` est le rang de la première commande : après une coupure, l'étudiant renvoie la suite
   // de sa liste, et ce que le relais a déjà est ignoré.
-  #commands(id, run, { from, records }) {
+  #commands(ws, id, run, { from, records }) {
     if (!Number.isInteger(from) || !validRecords(records)) return;
-    const known = this.#next("commands", "id", id, run.run);
-    if (from > known) return;
+    const known = this.#log.next("cmds", id, run.run);
+    if (from > known) return this.#send(ws, { t: "missing", run: run.run, commands: known }); // relais redémarré entre-temps
     const ts = Date.now();
     for (const [i, { n, code, cwd, cmd }] of records.slice(known - from).entries()) {
       const record = { n, code, cwd, cmd };
-      this.sql.exec(
-        "INSERT INTO commands (student, run, id, ts, record) VALUES (?, ?, ?, ?, ?)",
-        id,
-        run.run,
-        known + i,
-        ts,
-        JSON.stringify(record),
-      );
+      this.#log.add("cmds", id, run.run, known + i, record);
       this.#toTeachers({ t: "cmd", s: id, ts, ...record });
     }
+    this.#writeSoon();
   }
 
   #submit(ws, id, run, { files, final, next }) {
     if (!validFiles(files) || !Number.isInteger(final?.marks) || !Number.isInteger(final?.bytes) || !Number.isInteger(final.wait)) return;
     if (next !== run.next) return this.#send(ws, { t: "resend", run: run.run, next: run.next });
+    this.#write();
     const quiz = run.graded && this.#room().ask ? this.#ask(id, run.run) : null;
     this.sql.exec(
       "UPDATE runs SET quiz = ?, submitted = ?, files = ?, final = ? WHERE student = ? AND run = ?",
@@ -1542,7 +1600,10 @@ export class Room extends DurableObject {
     const { ends, erase, starts, until, graded, model } = this.#room();
     const hours = graded || model || !until ? [] : [starts, until].filter((t) => t > Date.now());
     const next = [...hours, graded || model ? null : this.#turn(), ends > Date.now() ? ends : null, ...(ends ? this.#unfinished().map((s) => s.ends) : []), erase].filter(Boolean);
-    if (next.length) this.ctx.storage.setAlarm(Math.min(...next));
+    if (next.length) {
+      this.ctx.storage.setAlarm(Math.min(...next));
+      this.#spent.written += 1; // une alarme compte pour une ligne
+    }
     else this.ctx.storage.deleteAlarm();
   }
 

@@ -234,10 +234,10 @@ test("le code de reprise s'affiche en deux blocs et se relit quelle que soit la 
 test("le dossier est enregistré après une pause, ou toutes les 2 minutes sans pause", () => {
   const due = (dirty, sinceKey, sinceSave) => homeDue({ dirty, touched: 1e6 - sinceKey, homeAt: 1e6 - sinceSave }, 1e6);
   assert.equal(due(false, 1e5, 1e6), false);
-  assert.equal(due(true, 5000, 30_000), false);
-  assert.equal(due(true, 5000, 46_000), true);
-  assert.equal(due(true, 100, 60_000), false);
-  assert.equal(due(true, 100, 121_000), true);
+  assert.equal(due(true, 5000, 170_000), false);
+  assert.equal(due(true, 5000, 181_000), true);
+  assert.equal(due(true, 100, 200_000), false);
+  assert.equal(due(true, 100, 301_000), true);
 });
 
 test("un décor vient de la liste, jamais d'un nom hérité ni d'un chemin", () => {

@@ -7,7 +7,7 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 
 | Moment | Fonctionnalités |
 |---|---|
-| [1. Compte enseignant](#1-compte-enseignant) | compte sans e-mail, code de secours, changement de mot de passe |
+| [1. Compte enseignant](#1-compte-enseignant) | compte sans e-mail, code de secours, changement de mot de passe, administrateur, quota du jour |
 | [2. Séances](#2-séances) | création, horaire, fin réelle, prolongation, nouvelles dates, décors, modèles, réutilisation, partage |
 | [3. Étudiants](#3-étudiants) | lien de la classe, liste officielle, matricule, présence, code de reprise |
 | [4. Poste Linux](#4-poste-linux-de-létudiant) | terminal complet dans l'onglet, commandes installées, reprise après rechargement |
@@ -25,11 +25,15 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 - **Création** avec un identifiant, un mot de passe de 12 caractères au moins et le code enseignant, demandé une seule fois.
   Aucun e-mail n'est demandé.
 - **Séances retrouvées partout** : le compte s'utilise sur tout ordinateur et tout navigateur.
-- **Code de secours**, affiché une seule fois à la création. C'est le seul moyen de choisir un nouveau mot de passe en cas
-  d'oubli ; sans lui, l'accès aux séances du compte est perdu.
+- **Code de secours**, affiché une seule fois à la création. Il permet de choisir un nouveau mot de passe en cas
+  d'oubli. S'il est perdu aussi, l'administrateur en donne un nouveau.
 - **Changement de mot de passe**, qui déconnecte les autres navigateurs.
 - **Protection** : 15 minutes de blocage après 30 essais ratés, et expiration d'une connexion inutilisée après 30 jours.
 - Chaque enseignant ne voit que ses séances et celles qu'un collègue partage avec lui.
+- **Administrateur** : un compte, désigné à la mise en ligne, ouvre la page « Administration ». Il y voit la liste des enseignants,
+  donne un nouveau code de secours, suspend un accès ou le rend, et relit les dernières actions. Il ne voit ni les mots de passe
+  ni les séances des autres. Un compte créé avant cette page apparaît dans la liste à la prochaine visite de l'enseignant.
+- **Quota du jour** : « Mes séances » affiche une estimation de la part utilisée du quota gratuit, pour tout le site, et prévient à 80 %.
 
 ## 2. Séances
 

@@ -9,7 +9,8 @@ import { $, connect, countdown, el, feedbackView, setScene, showState, terminal 
 const room = new URLSearchParams(location.search).get("c") ?? "";
 const SCREEN_MAX = 64 * 1024;
 const SHOWN_MAX = 4 * 1024 * 1024; // texte du terminal gardé pour l'enseignant
-const KEYS_EVERY = 8000; // chaque envoi écrit une ligne, et le quota gratuit est de 100 000 par jour
+const KEYS_EVERY = 8000; // 20 messages reçus comptent pour une requête, et le quota gratuit est de 100 000 par jour
+const SCREEN_EVERY = 2000;
 const main = document.querySelector("main");
 const term = terminal($("term"), () => {
   const style = getComputedStyle(main);
@@ -36,7 +37,8 @@ async function runChecks({ id, checks }) {
 let session = null; // { run, start, clock, machine, events, batches, next, ready, locked }
 let pending = [];
 let screen = new Uint8Array();
-let watched = false;
+let watched = false; // un enseignant a ouvert cet écran
+let seen = true; // un enseignant suit la classe
 let lastScreen = 0;
 
 const notice = (text) => {
@@ -213,7 +215,10 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "message") return messages.announce(message);
     if (message.t === "replied") return messages.replied(message);
     if (message.t === "refused") return messages.refused(message.id, message.closed ? "La séance est fermée : ta réponse n'est pas partie. Tu pourras l'envoyer à la réouverture." : undefined);
-    if (message.t === "sync") return sendScreen(true);
+    if (message.t === "sync") {
+      seen = message.on;
+      return seen && sendScreen(true);
+    }
     if (message.t === "watch") return void (watched = message.on);
     if (message.t === "control") return void ($("control").hidden = !message.on);
     if (message.t === "finish") {
@@ -228,6 +233,10 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     } else if (message.t === "tkey") input(message.data, message.id);
     else if (message.t === "ack") session.batches = session.batches.filter((b) => b.seq >= message.next);
     else if (message.t === "resend") sendBatches();
+    else if (message.t === "missing") {
+      session.known = Math.min(session.known, message.commands);
+      if (session.ready) sendCommands(session);
+    }
     else if (message.t === "submitted") {
       if (session.done) return;
       finished();
@@ -271,6 +280,7 @@ async function closed({ title, scene, name, code, starts, until, next, now, feed
 async function hello(message) {
   const reopened = suspended;
   suspended = false;
+  seen = message.seen;
   setScene(message.scene);
   document.querySelector(".desk").hidden = $("keep-now").hidden = false;
   document.querySelector(".desk").classList.remove("closed");
@@ -322,7 +332,7 @@ async function hello(message) {
     shownSize: 0,
     dirty: message.events.length > 0 && !message.saved.includes("home"),
     touched: 0,
-    homeAt: performance.now() - 45_000, // premier enregistrement dès la première pause, pas au milieu d'une commande
+    homeAt: performance.now() - 180_000, // premier enregistrement dès la première pause, pas au milieu d'une commande
   };
   session = s;
   pending = [];
@@ -380,6 +390,7 @@ function output(bytes, s) {
 }
 
 function sendScreen(full = false) {
+  if (!seen) return void (pending = []); // l'écran entier partira à l'arrivée d'un enseignant
   const size = pending.reduce((n, p) => n + p.length, 0);
   if (!full && size === 0) return;
   const whole = full || size > SCREEN_MAX;
@@ -407,19 +418,20 @@ function input(text, teacher = null) {
   if (isPaste(text)) flushKeys(); // l'alerte de collage ne doit pas attendre
 }
 
-function flushKeys() {
+/** `now` : le relais écrit et confirme tout de suite, au lieu d'attendre l'envoi du reste de la classe. */
+function flushKeys(now = false) {
   const s = session;
   if (!s?.events.length) return;
   while (s.events.length) {
     const batch = { seq: s.next, events: s.events.splice(0, 400) };
     s.next += 1;
     s.batches.push(batch);
-    link.send({ t: "keys", run: s.run, ...batch });
+    link.send({ t: "keys", run: s.run, now, ...batch });
   }
 }
 
 function sendBatches() {
-  for (const batch of session?.batches ?? []) link.send({ t: "keys", run: session.run, ...batch });
+  for (const batch of session?.batches ?? []) link.send({ t: "keys", run: session.run, now: true, ...batch });
 }
 
 // Le relais annonce combien de commandes il connaît : on lui envoie toujours la suite.
@@ -440,7 +452,7 @@ async function submit() {
   clock(null);
   notice("Remise du TP…");
   const final = s.machine.position;
-  flushKeys();
+  flushKeys(true);
   const files = await s.machine.fingerprint();
   // Le relais n'accepte la remise qu'une fois toutes les touches reçues.
   while (session === s && !s.done) {
@@ -518,8 +530,8 @@ term.onData((text) => input(text));
 $("submit").addEventListener("click", () => {
   if (confirm("Rendre le TP ? Tu ne pourras plus rien modifier.")) submit();
 });
-setInterval(flushKeys, KEYS_EVERY);
-addEventListener("pagehide", flushKeys);
+setInterval(() => flushKeys(), KEYS_EVERY);
+addEventListener("pagehide", () => flushKeys());
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     flushKeys();
@@ -529,5 +541,5 @@ document.addEventListener("visibilitychange", () => {
 });
 setInterval(follow, 500); // un événement « blur » manquerait la sortie depuis le cadre du cours
 setInterval(() => {
-  if (performance.now() - lastScreen >= (watched ? 100 : 1000)) sendScreen();
+  if (performance.now() - lastScreen >= (watched ? 100 : SCREEN_EVERY)) sendScreen();
 }, 100);
