@@ -197,10 +197,12 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 #look .dim { color: inherit; }
 #hands { font-weight: 600; }
 #queue { display: flex; flex-wrap: wrap; gap: .6rem; padding: 0; list-style: none; }
-#queue button { display: grid; text-align: left; line-height: 1.3; }
+#queue li { display: flex; gap: 2px; align-items: stretch; }
+#queue button:first-child { display: grid; text-align: left; line-height: 1.3; }
+#queue button + button { white-space: nowrap; }
 #queue strong { overflow-wrap: anywhere; }
 #queue span { font-weight: 400; font-size: .95rem; }
-#queue .raised button { background: var(--ink); color: var(--page); }
+#queue .raised button:first-child { background: var(--ink); color: var(--page); }
 #queue .raised .dim { color: inherit; }
 
 .choice { display: flex; gap: 4px; align-items: center; margin-bottom: .75rem; }

@@ -187,6 +187,62 @@ try {
   assert.match(bytes, /Enseignant : Tout va bien \?\n.*Bob : Oui, merci/);
   step("échange dans l'export");
 
+  // Main levée : l'enseignant demande en un clic de quoi il s'agit.
+  const before = (await mails(2)).length;
+  const call = async () => { // sur téléphone, l'appel est dans le menu, qui se referme tout seul
+    if (!(await bob.locator("#hand").isVisible())) await bob.getByRole("button", { name: "Menu" }).click();
+    await bob.click("#hand");
+  };
+  const row = (name) => prof.locator("#queue li", { hasText: name });
+  const ask = (name) => row(name).getByRole("button", { name: `De quoi s'agit-il ? Demander à ${name}` });
+  assert.equal(await ask("Bob").isVisible(), false); // réponse à lire, mais main baissée
+  await forge(alice, { t: "ask", s: 1 }); // un étudiant ne peut pas se poser la question lui-même
+  assert.equal((await mails(1)).some((m) => /levé la main/.test(m.text)), false);
+  await alice.click("#hand");
+  await wait(20);
+  await call();
+  await ask("Bob").waitFor();
+  await prof.screenshot({ path: "e2e/out/main-demander.png" });
+  await prof.evaluate((code) => new Promise((resolve) => { // deux autres demandes en même temps, dont une sans main levée
+    const ws = new WebSocket(`ws://${location.host}/api/rooms/${code}/ws/teacher`);
+    ws.onopen = () => (ws.send(JSON.stringify({ t: "ask", s: 99 })), ws.send(JSON.stringify({ t: "ask", s: 2 })), ws.send(JSON.stringify({ t: "ask", s: 2 })), setTimeout(() => resolve(ws.close()), 500));
+  }), room);
+  await ask("Alice").focus();
+  await prof.keyboard.press("Enter");
+  await row("Alice").getByText("message envoyé").waitFor();
+  assert.equal(await ask("Alice").isVisible(), false);
+  assert.match(await prof.evaluate(() => document.activeElement.textContent), /Alice/);
+  assert.equal((await mails(2)).length, before + 1);
+  await banner(bob, "Tu as levé la main : de quoi s'agit-il ?").waitFor();
+  assert.ok(await bob.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await bob.screenshot({ path: "e2e/out/main-question.png" });
+  await bob.getByLabel("Ta réponse").fill("Je ne trouve pas mon fichier");
+  await bob.getByRole("button", { name: "Envoyer ma réponse" }).click();
+  await row("Bob").getByText("a répondu à ton message").waitFor();
+  assert.doesNotMatch(await prof.locator("body").innerText(), /mon fichier/);
+  assert.equal(await row("Bob").getByText("message envoyé").count(), 0);
+  assert.deepEqual(await prof.locator("#queue .raised strong").allInnerTexts(), ["Alice", "Bob"]); // chacun garde sa place
+  await prof.screenshot({ path: "e2e/out/main-repondue.png" });
+  await prof.reload();
+  await row("Alice").getByText("message envoyé").waitFor();
+  assert.equal(await ask("Alice").isVisible(), false);
+  assert.equal(await ask("Bob").isVisible(), false);
+  await row("Bob").getByRole("button").first().click();
+  await card("Bob").locator(".mail .answer", { hasText: "Je ne trouve pas mon fichier" }).waitFor();
+  await card("Bob").getByRole("button", { name: "Baisser la main" }).click();
+  await bob.locator("#raised").waitFor({ state: "hidden" });
+  await call(); // nouvel appel : on peut demander à nouveau
+  await ask("Bob").waitFor();
+  await prof.emulateMedia({ colorScheme: "dark" });
+  await prof.setViewportSize({ width: 390, height: 800 });
+  assert.ok(await prof.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "la file déborde sur un téléphone");
+  await prof.screenshot({ path: "e2e/out/main-telephone.png" });
+  await prof.setViewportSize({ width: 1280, height: 900 });
+  await alice.click("#hand");
+  await call();
+  await prof.locator("#queue .raised").first().waitFor({ state: "detached" });
+  step("main levée : question en un clic, une seule fois par appel, réponse signalée");
+
   // Pendant un TP noté.
   await prof.evaluate((code) => new Promise((resolve) => {
     const ws = new WebSocket(`ws://${location.host}/api/rooms/${code}/ws/teacher`);

@@ -101,6 +101,8 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Réinitialiser** la machine d'un étudiant, après confirmation : ses fichiers actuels sont perdus.
 - **À voir maintenant** : les mains levées dans l'ordre d'appel, les réponses à lire, puis les étudiants sans activité depuis
   5 minutes ou qui viennent d'échouer 3 commandes de suite. Ce n'est qu'un signal : lire un énoncé ressemble à être bloqué.
+- **« De quoi s'agit-il ? »** : à côté de chaque main levée, un clic pose la question à l'étudiant, qui y répond dans sa page. Une seule
+  question par main levée, même avec deux enseignants. La main reste levée, à la même place, jusqu'à ce que quelqu'un la baisse.
 - **Écrire** à toute la classe ou à un seul étudiant, 500 caractères au plus. Un absent voit les 5 derniers messages en
   se connectant.
 - **Réponse de l'étudiant** : une seule, au dernier message individuel reçu, aussi pendant un TP noté. Il ne peut pas écrire de
