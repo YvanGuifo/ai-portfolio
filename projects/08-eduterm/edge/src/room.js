@@ -4,7 +4,7 @@
 // qu'il reçoit, n'efface rien, et le résultat d'un TP noté est recalculé chez l'enseignant.
 import { DurableObject } from "cloudflare:workers";
 import { AWAY_MS, MATE, MAX_HOME, TURN_MS, addBlock, cleanMessage, cleanReason, duration, eraseTime, failures, isClosed, isPaste, minutesIn, personalEnd, prolonged, validEvents, validExtra, validFiles, validMinutes, validRecords } from "../public/js/journal.js";
-import { HTML, MAX_COURSES } from "../public/js/course.js";
+import { EXAM, HTML, MAX_COURSES, isShown } from "../public/js/course.js";
 import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels, feedback } from "../public/js/grades.js";
 import { draw, parseChecks, randomInt } from "../public/js/subject.js";
@@ -665,19 +665,16 @@ export class Room extends DurableObject {
 
   // ------------------------------------------------------------- documents de cours
   /**
-   * Ce que les étudiants peuvent ouvrir maintenant : pendant un TP noté, seulement les documents autorisés. Un sujet se montre
-   * en séance libre ou pendant le TP noté, jamais les deux : personne ne lit l'épreuve à l'avance.
+   * Ce que les étudiants peuvent ouvrir maintenant. Un document réservé au TP noté n'est même pas annoncé avant : ni nom, ni adresse.
    */
   #courses(all = false) {
-    const graded = Number(Boolean(this.#room().graded));
-    return this.#all(
-      "SELECT * FROM courses WHERE ? OR CASE subject WHEN 1 THEN exam = ? ELSE exam = 1 OR ? = 0 END ORDER BY id",
-      Number(all), graded, graded,
-    ).map((c) => ({
+    const graded = Boolean(this.#room().graded);
+    return this.#all("SELECT * FROM courses ORDER BY id").filter((c) => all || isShown(c.exam, graded, Boolean(c.subject))).map((c) => ({
       ...c,
       subject: Boolean(c.subject),
       embed: Boolean(c.embed),
-      exam: Boolean(c.exam),
+      exam: Boolean(c.exam), // lecture seule et filigrane
+      only: c.exam === EXAM,
     }));
   }
 
@@ -699,7 +696,7 @@ export class Room extends DurableObject {
     this.ctx.storage.transactionSync(() => {
       const { id } = this.#one(
         "INSERT INTO courses (name, url, embed, exam, size, subject, type) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        name, url, Number(embed), Number(exam), size, Number(subject), type,
+        name, url, Number(embed), exam, size, Number(subject), type,
       );
       for (let part = 0; part * PART < size; part += 1)
         this.sql.exec("INSERT INTO course_parts VALUES (?, ?, ?)", id, part, file.slice(part * PART, (part + 1) * PART));
@@ -713,7 +710,7 @@ export class Room extends DurableObject {
     if (remove) {
       this.sql.exec("DELETE FROM courses WHERE id = ?", id);
       this.sql.exec("DELETE FROM course_parts WHERE course = ?", id);
-    } else this.sql.exec("UPDATE courses SET exam = ? WHERE id = ?", Number(exam), id);
+    } else this.sql.exec("UPDATE courses SET exam = ? WHERE id = ?", exam, id);
     this.#sendCourses();
     return true;
   }

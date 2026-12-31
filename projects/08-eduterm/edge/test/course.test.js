@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import MarkdownIt from "markdown-it";
-import { PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, fileType, framable, isPdf, losses, markdownPage, readsInside } from "../public/js/course.js";
+import { BOTH, EXAM, FREE, PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, cleanWhen, fileType, framable, isPdf, isShown, losses, markdownPage, readsInside } from "../public/js/course.js";
 
 test("seules les adresses https d'un autre site sont acceptées", () => {
   assert.equal(cleanUrl(" https://exemple.fr/cours?p=2#a ", "eduterm.dev"), "https://exemple.fr/cours?p=2#a");
@@ -67,4 +67,14 @@ test("une page de TP noté n'a jamais de script, même si EduTerm accède à son
   assert.match(SEALED_POLICY, /^sandbox allow-same-origin allow-scripts allow-popups /);
   assert.ok(SEALED_POLICY.endsWith("script-src 'none'"));
   assert.ok(!PAGE_POLICY.includes("allow-same-origin"));
+});
+
+test("un document se montre en séance libre, pendant le TP noté, ou les deux", () => {
+  const shown = (when, subject) => [isShown(when, false, subject), isShown(when, true, subject)];
+  assert.deepEqual([FREE, BOTH, EXAM].map((when) => shown(when, false)), [[true, false], [true, true], [false, true]]);
+  assert.deepEqual([FREE, BOTH].map((when) => shown(when, true)), [[true, false], [false, true]]); // un sujet : jamais les deux
+});
+
+test("un réglage inconnu ne montre rien pendant un TP noté", () => {
+  assert.deepEqual([0, 1, 2, true, false, "2", 3, null, undefined, NaN].map(cleanWhen), [FREE, BOTH, EXAM, BOTH, FREE, FREE, FREE, FREE, FREE, FREE]);
 });

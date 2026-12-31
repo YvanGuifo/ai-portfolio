@@ -54,7 +54,7 @@ try {
   await teacher.click("#c-add");
   await teacher.locator("#c-error", { hasText: "n'est pas un PDF" }).waitFor();
   await teacher.setInputFiles("#courses [name=file]", { name: "Mémo é.pdf", mimeType: "application/pdf", buffer: pdf });
-  await teacher.check("#courses [name=exam]");
+  await teacher.selectOption("#c-form [name=exam]", "1");
   await teacher.click("#c-add");
   await teacher.locator("#c-list li", { hasText: "Mémo é" }).waitFor();
   await teacher.fill("#courses [name=url]", "http://cours.example");
@@ -111,16 +111,44 @@ try {
 
   // TP noté : le document non autorisé disparaît, même s'il était ouvert, et le relais le refuse.
   await teacher.click("#course-manage");
-  await teacher.locator("#c-list li", { hasText: "Mémo" }).getByRole("checkbox").uncheck();
+  await teacher.locator("#c-list li", { hasText: "Mémo" }).getByRole("combobox").selectOption("0");
   await teacher.locator("#c-state", { hasText: "Réglage enregistré" }).waitFor();
-  await teacher.locator("#c-list li", { hasText: "en ligne" }).getByRole("checkbox").check();
+  await teacher.locator("#c-list li", { hasText: "en ligne" }).getByRole("combobox").selectOption("1");
   await teacher.locator("#c-list li", { hasText: "Copie non bloquée" }).waitFor();
+  // Réservé au TP noté : ni son nom ni son contenu n'arrivent avant, même à qui interroge le relais.
+  const secret = Buffer.from("# Consignes\n\nLe mot est tournesol.");
+  await teacher.setInputFiles("#courses [name=file]", { name: "Épreuve.md", mimeType: "text/markdown", buffer: secret });
+  await teacher.selectOption("#c-form [name=exam]", "2");
+  await teacher.click("#c-add");
+  await teacher.locator("#c-state", { hasText: "Il reste caché aux étudiants jusqu'au TP noté" }).waitFor();
+  await teacher.locator("#c-list li", { hasText: "Épreuve" }).getByText("Caché aux étudiants jusqu'au TP noté").waitFor();
+  await teacher.screenshot({ path: "e2e/out/cours-reserve.png" });
+  await teacher.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await teacher.locator("#courses").evaluate((d) => [d.scrollWidth - d.clientWidth, [...d.querySelectorAll("select, button")].filter((e) => e.getBoundingClientRect().right > d.getBoundingClientRect().right).length]), [0, 0]);
+  await teacher.screenshot({ path: "e2e/out/cours-reserve-mobile.png" });
+  await teacher.setViewportSize({ width: 1280, height: 900 });
+  const last = (await teacher.evaluate((room) => fetch(`/api/rooms/${room}/courses`).then((r) => r.json()), room)).at(-1);
+  assert.deepEqual([last.name, last.exam, last.only], ["Épreuve", true, true]);
+  assert.equal(await status(student, `/api/rooms/${room}/course/${last.id}`), 404);
+  const told = await student.evaluate((room) => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://${location.host}/api/rooms/${room}/ws/student`);
+    ws.onmessage = ({ data }) => typeof data === "string" && data.includes('"courses"') && (ws.close(), resolve(data));
+  }), room);
+  assert.equal(told.includes("Épreuve"), false);
+  await student.reload(); // une seule page à la fois par étudiant
+  await student.waitForFunction(() => document.getElementById("boot").classList.contains("done"), null, { timeout: 60_000 });
   await teacher.click("#c-close");
   await student.locator("#course-list button").nth(1 - 1).click();
   await student.locator("#course-view iframe[src$='/course/1']").waitFor(); // décoché : lecteur ordinaire
   await teacher.click("#graded");
   await teacher.click("#go");
-  await student.waitForFunction(() => document.querySelectorAll("#course-list button").length === 1);
+  await student.waitForFunction(() => document.querySelectorAll("#course-list button").length === 2);
+  await student.locator("#course-list button", { hasText: "Épreuve" }).click();
+  await student.frameLocator("#course-view iframe").getByText("Le mot est tournesol").waitFor();
+  assert.equal(await student.locator("#course-sealed").isVisible(), true);
+  assert.equal(await status(student, `/api/rooms/${room}/course/${last.id}`), 403); // lecture seule, dans EduTerm
+  await student.screenshot({ path: "e2e/out/cours-epreuve.png" });
+  await student.locator("#course-list button", { hasText: "en ligne" }).click();
   assert.equal(await student.locator("#course-view iframe").getAttribute("src"), WEB);
   assert.equal(await student.locator("#course-sealed").isVisible(), false); // un site extérieur ne peut pas être protégé
   assert.equal(await status(student, `/api/rooms/${room}/course/1`), 404);
@@ -131,8 +159,9 @@ try {
   await teacher.fill("#courses [name=url]", WEB);
   await teacher.fill("#courses [name=name]", "Ajout tardif");
   await teacher.click("#c-add");
-  await teacher.locator("#c-state", { hasText: "caché aux étudiants" }).waitFor();
-  assert.equal(await student.locator("#course-list button").count(), 1);
+  await teacher.locator("#c-state", { hasText: "mais caché aux étudiants" }).waitFor();
+  assert.equal(await student.locator("#course-list button").count(), 2);
+  await student.locator("#course-list button", { hasText: "Épreuve" }).click();
   await teacher.locator("#c-list li", { hasText: "Ajout tardif" }).getByRole("button", { name: "Retirer" }).click();
   await teacher.locator("#c-list li", { hasText: "Ajout tardif" }).waitFor({ state: "detached" });
   await teacher.click("#c-close");
@@ -140,10 +169,13 @@ try {
   await teacher.click("#graded");
   await student.waitForFunction(() => document.querySelectorAll("#course-list button").length === 2);
   assert.equal(await status(student, `/api/rooms/${room}/course/1`), 200);
-  step("TP noté : seul le document autorisé reste, les autres reviennent à la fin");
+  assert.equal(await student.locator("#course-list button", { hasText: "Épreuve" }).count(), 0);
+  assert.equal(await student.getByText("tournesol").count(), 0);
+  assert.equal(await status(student, `/api/rooms/${room}/course/${last.id}`), 404);
+  step("TP noté : le document réservé apparaît puis disparaît, les autres suivent leur réglage");
 
   await teacher.click("#course-manage");
-  for (const name of ["Mémo", "en ligne"]) {
+  for (const name of ["Mémo", "en ligne", "Épreuve"]) {
     await teacher.locator("#c-list li", { hasText: name }).getByRole("button", { name: "Retirer" }).click();
     await teacher.locator("#c-list li", { hasText: name }).waitFor({ state: "detached" });
   }

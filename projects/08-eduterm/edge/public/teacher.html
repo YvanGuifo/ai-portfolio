@@ -63,10 +63,10 @@
 <label>Fichier PDF, Markdown ou web (.html), 20 Mo au plus<input name="file" type="file" accept=".pdf,.md,.markdown,.html,.htm"></label>
 <label>Ou adresse web<input name="url" type="text" inputmode="url" placeholder="https://" maxlength="2000"></label>
 <label>Nom affiché aux étudiants, facultatif<input name="name" maxlength="80"></label>
-<label class="tick"><input name="exam" type="checkbox">Disponible aussi pendant un TP noté</label>
+<label>Quand le montrer<select name="exam"><option value="0">En séance libre seulement</option><option value="1">En séance libre et pendant un TP noté</option><option value="2">Pendant un TP noté seulement</option></select></label>
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
-<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression, avec le nom et le matricule de l'étudiant en filigrane. Une adresse web échappe à la lecture seule. Une capture d'écran ou une photo restent possibles.</p></dialog>
+<p class="dim">« Pendant un TP noté seulement » : les étudiants ne voient ni le document ni son nom avant le début, et il disparaît à la fin. « En séance libre seulement » : EduTerm le cache pendant l'épreuve, mais un étudiant peut l'avoir gardé ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression, avec le nom et le matricule de l'étudiant en filigrane. Une adresse web échappe à la lecture seule. Une capture d'écran ou une photo restent possibles.</p></dialog>
 <dialog id="subject" aria-labelledby="s-title"><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
 <p>Donne un document à toute la classe, des exercices différents à chacun, ou les deux.</p>
 <section class="part" aria-labelledby="d-title"><h3 id="d-title">Un document pour toute la classe</h3>
