@@ -143,8 +143,11 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 
 - **Cours** : jusqu'à 10 documents par séance, en PDF, Markdown ou web (.html), 20 Mo chacun et 60 Mo en tout, ou une adresse
   https. L'étudiant les lit à côté de son terminal, dans un panneau dont il règle la taille. Un site qui refuse d'être intégré s'ouvre
-  dans un onglet. Un Markdown est mis en page à l'envoi, et une page envoyée s'affiche sans aucun script. Pendant un TP noté, seuls les documents autorisés par l'enseignant restent disponibles.
-- **Lecture seule pour le TP noté** : un cours coché « Pendant le TP noté », un document donné comme sujet noté et les
+  dans un onglet. Un Markdown est mis en page à l'envoi, et une page envoyée s'affiche sans aucun script.
+- **Quand montrer un document** : en séance libre seulement, en séance libre et pendant un TP noté, ou **pendant un TP noté seulement**. Dans
+  ce dernier cas, l'étudiant n'en voit ni le contenu ni le nom avant le début, et le document disparaît à la fin de l'épreuve. Le réglage se change à
+  tout moment. Pour une adresse web, EduTerm cache le lien, mais le site reste ouvert à ceux qui connaissent déjà l'adresse.
+- **Lecture seule pour le TP noté** : un cours montré pendant un TP noté, un document donné comme sujet noté et les
   exercices d'un TP noté ne se copient pas, ne s'impriment pas et ne se téléchargent pas. L'étudiant les lit seulement dans
   EduTerm. Une adresse web échappe à cette protection, et l'enseignant en est averti. Une capture d'écran, une photo ou les
   outils de développement du navigateur restent possibles.

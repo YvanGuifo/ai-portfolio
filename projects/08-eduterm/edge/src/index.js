@@ -1,7 +1,7 @@
 // Point d'entrée du relais : comptes de séance (cookies) et aiguillage vers la classe concernée.
 import { cleanLogin, validProof } from "../public/js/account.js";
 import { MAX_LIST, checkClass } from "../public/js/classlist.js";
-import { HTML, MAX_FILE, PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, framable, isPdf, readsInside } from "../public/js/course.js";
+import { HTML, MAX_FILE, PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, cleanWhen, framable, isPdf, readsInside } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { cleanCode, cleanDates, cleanMessage, validKeep, validMinutes, validScene, validStart } from "../public/js/journal.js";
 import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
@@ -225,7 +225,7 @@ export default {
         });
       }
       const { exam, remove } = await body(request);
-      const done = await target.changeCourse(teacherToken, Number(student), { exam: exam === true, remove: remove === true });
+      const done = await target.changeCourse(teacherToken, Number(student), { exam: cleanWhen(exam), remove: remove === true });
       return done ? json({}) : json({ error: "accès refusé" }, 403);
     }
 
@@ -320,7 +320,7 @@ async function addCourse(request, target, token, url) {
     if (!href) return { error: "adresse refusée : il faut un autre site, en https", status: 400 };
     return target.addCourse(token, {
       name: cleanName(data.name) || new URL(href).hostname, url: href, embed: await embeddable(href, url.origin),
-      exam: data.exam === true, subject: data.subject === true,
+      exam: cleanWhen(data.exam), subject: data.subject === true,
     });
   }
   const size = Number(request.headers.get("Content-Length"));
@@ -335,7 +335,7 @@ async function addCourse(request, target, token, url) {
     // nom illisible : nom par défaut
   }
   const on = (header) => request.headers.get(header) === "1";
-  return target.addCourse(token, { name: name || "Document", file, type, embed: true, exam: on("X-Exam"), subject: on("X-Subject") });
+  return target.addCourse(token, { name: name || "Document", file, type, embed: true, exam: cleanWhen(Number(request.headers.get("X-Exam"))), subject: on("X-Subject") });
 }
 
 /** Sans réponse du site, on tente l'affichage : l'étudiant garde le lien vers un onglet. */

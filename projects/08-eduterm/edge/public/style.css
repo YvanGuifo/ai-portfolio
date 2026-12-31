@@ -411,6 +411,7 @@ dialog::backdrop { background: var(--shade); }
 #l-form > p:empty { display: none; }
 .documents { display: grid; gap: .75rem; padding: 0; list-style: none; }
 .documents li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem 1rem; align-items: center; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+.documents select { min-width: 0; max-width: 100%; }
 .documents a { font-weight: 600; overflow-wrap: anywhere; }
 #courses { width: min(46rem, 94vw); }
 #courses > * + * { margin-top: 1rem; }

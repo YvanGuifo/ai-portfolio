@@ -71,3 +71,11 @@ export function markdownPage(MarkdownIt, text, title) {
   return `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><base target="_blank">
 <title>${md.utils.escapeHtml(title)}</title><style>${STYLE}</style><body>${md.render(source)}</body></html>`;
 }
+
+/** Quand les étudiants voient un document. Un sujet se montre en séance libre ou pendant le TP noté, jamais les deux. */
+export const FREE = 0;
+export const BOTH = 1;
+export const EXAM = 2;
+/** Réglage reçu d'une page. `true` vient d'une page ouverte avant l'ajout de « pendant un TP noté seulement ». */
+export const cleanWhen = (value) => (value === EXAM ? EXAM : value === BOTH || value === true ? BOTH : FREE);
+export const isShown = (when, graded, subject) => (when === BOTH && !subject ? true : Boolean(when) === graded);
