@@ -3,6 +3,7 @@ import { exportReplay, exportWork, presence, savePresence } from "./export.js";
 import { EXTRA_TIME, REASONS, addBlock, attention, cleanMessage, commonBlocks, compareCommands, compareFiles, failures, formatLeft, personalEnd, showCode, validMinutes } from "./journal.js";
 import { Machine, loadImage, startFiles } from "./machine.js";
 import { setupClass } from "./class.js";
+import { setupCopies } from "./copies.js";
 import { setupCourses } from "./courses.js";
 import { setupNotes } from "./notes.js";
 import { setupPlayer } from "./player.js";
@@ -192,7 +193,7 @@ function roster(message) {
   $("presence").hidden = !message.students.length && !message.absent;
   $("class-manage").hidden = $("to-graded").hidden = model;
   $("to-ask").hidden = model || graded;
-  $("to-time").hidden = $("to-review").hidden = !message.students.length;
+  $("to-time").hidden = $("to-review").hidden = $("compare").hidden = !message.students.length;
   document.querySelector(".choice").hidden = $("grid").querySelector(".head").hidden = !message.students.length;
   $("class-manage").textContent = message.absent === null ? "Liste de la classe" : `Liste de la classe (${message.absent} absent${message.absent > 1 ? "s" : ""})`;
   $("grades").hidden = !message.students.length && !model;
@@ -721,6 +722,7 @@ let current = null;
 
 let reviewed = null; // étudiant dont le travail est ouvert
 setupClass(room);
+setupCopies(room);
 setupCourses(room, () => graded);
 setupSubjects(room, () => graded, () => opened && history(opened));
 const notes = setupNotes(room, (id) => review(cards.get(id)));

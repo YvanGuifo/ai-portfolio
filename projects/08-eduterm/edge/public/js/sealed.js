@@ -21,6 +21,16 @@ export function setupSeal(view) {
   document.addEventListener("keydown", when(stopSaving));
 }
 
+/**
+ * Nom et matricule en travers du document : une photo du sujet dit de quel écran elle vient. Les clics le traversent, et un
+ * lecteur d'écran l'ignore. Il dissuade seulement : il se recadre, et les outils de développement l'effacent.
+ */
+export function watermark(who) {
+  const node = el("div", { className: "watermark", ariaHidden: "true" }, el("div", {}, ...Array.from({ length: 80 }, () => el("span", { textContent: who }))));
+  node.inert = true;
+  return node;
+}
+
 /** Page envoyée par l'enseignant : le relais interdit ses scripts, mais nous laisse surveiller le cadre. */
 export function sealedPage(src, name) {
   const frame = el("iframe", { title: name, src });

@@ -113,6 +113,7 @@ try {
   assert.deepEqual((await gestures(doc.locator("body"))).blocked, []); // hors TP noté, rien n'est bloqué
   assert.equal(await alice.locator("#course-tab").isVisible(), true);
   assert.equal(await alice.locator("#course-sealed").isVisible(), false);
+  assert.equal(await alice.locator(".watermark").count(), 0);
   assert.ok(!frames.includes("Épreuve 1"), "le sujet noté ne doit pas être annoncé");
   assert.equal((await post(alice, `${api}/course/1`, { exam: false })).status, 403);
   step("séance libre : l'entraînement s'ouvre seul, l'épreuve reste inconnue de l'étudiant");
@@ -129,6 +130,7 @@ try {
   assert.notEqual(await alice.title(), "pirate");
   step("TP noté : l'épreuve s'ouvre, l'entraînement disparaît, aucun script");
 
+  assert.equal(await alice.locator("#course-view .watermark span").first().innerText(), "Alice, A1");
   assert.deepEqual(await gestures(doc.locator("body")), ALL);
   assert.equal(await alice.locator("#course-tab").isVisible(), false);
   assert.equal(await alice.locator("#course-sealed").isVisible(), true);

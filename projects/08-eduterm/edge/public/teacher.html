@@ -5,7 +5,7 @@
 <header class="bar"><a class="brand" href="/">EduTerm</a><span id="net" class="badge" role="status">connexion…</span><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
 <nav id="fold" class="fold" aria-label="Séance">
 <div class="rows"><h2>Animer</h2><button id="say-all" hidden>Écrire à la classe</button><button id="course-manage">Cours</button><button id="subject-manage">Sujet et exercices</button><button id="class-manage">Liste de la classe</button><button id="presence" hidden>Présence</button></div>
-<div class="rows"><h2>Évaluer</h2><button id="to-graded" hidden></button><button id="to-ask" hidden>Explique ton travail</button><button id="to-time" hidden>Temps majoré</button><button id="to-review" hidden>Vérifier et revoir</button><button id="grades" hidden>Notes et grille</button></div>
+<div class="rows"><h2>Évaluer</h2><button id="to-graded" hidden></button><button id="to-ask" hidden>Explique ton travail</button><button id="to-time" hidden>Temps majoré</button><button id="to-review" hidden>Vérifier et revoir</button><button id="compare" hidden>Comparer les copies</button><button id="grades" hidden>Notes et grille</button></div>
 <div class="rows"><h2>Conclure</h2><button id="export" hidden>Exporter les travaux</button><a data-next="suite" hidden>Séance suivante</a><a data-next="reutiliser" hidden>Réutiliser</a><a data-next="partager" hidden>Partager</a><a data-next="effacement" hidden>Effacement automatique</a></div>
 <div class="rows"><a href="/seances">Mes séances</a><button id="copy">Copier le lien étudiant</button></div>
 <div class="theme" role="group" aria-label="Affichage"><button type="button" data-mode-set="light">Clair</button><button type="button" data-mode-set="dark">Sombre</button></div></nav></header>
@@ -55,7 +55,7 @@
 <label class="tick"><input name="exam" type="checkbox">Disponible aussi pendant un TP noté</label>
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
-<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression. Une adresse web échappe à cette protection. Une capture d'écran ou une photo restent possibles.</p></dialog>
+<p class="dim">Pendant un TP noté, EduTerm ne montre que les documents cochés. Un étudiant peut avoir gardé les autres ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression, avec le nom et le matricule de l'étudiant en filigrane. Une adresse web échappe à la lecture seule. Une capture d'écran ou une photo restent possibles.</p></dialog>
 <dialog id="subject" aria-labelledby="s-title"><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
 <p>Donne un document à toute la classe, des exercices différents à chacun, ou les deux.</p>
 <section class="part" aria-labelledby="d-title"><h3 id="d-title">Un document pour toute la classe</h3>
@@ -67,7 +67,7 @@
 <label>Quand le montrer<select name="exam"><option value="1">Pendant un TP noté</option><option value="0">En séance libre</option></select></label>
 <p id="d-state" role="status"></p><p id="d-error" class="error" role="alert"></p>
 <button id="d-add" class="primary">Ajouter ce document</button></form>
-<p class="dim">N'y mets pas le corrigé : l'étudiant reçoit le fichier entier. EduTerm cache le document avant le TP noté, mais une adresse web reste ouverte à tous ceux qui la connaissent.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression. Une adresse web échappe à cette protection. Une capture d'écran ou une photo restent possibles.</p></section>
+<p class="dim">N'y mets pas le corrigé : l'étudiant reçoit le fichier entier. EduTerm cache le document avant le TP noté, mais une adresse web reste ouverte à tous ceux qui la connaissent.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression, avec le nom et le matricule de l'étudiant en filigrane. Une adresse web échappe à la lecture seule. Une capture d'écran ou une photo restent possibles.</p></section>
 <form id="s-form" class="part" novalidate><h3>Des exercices différents pour chacun</h3>
 <p>Chaque étudiant reçoit une variante de chaque exercice, avec ses propres valeurs. Les variantes sont réparties également dans la classe.</p>
 <details><summary>Écrire des valeurs qui changent</summary><p>Dans un énoncé ou une réponse, <code>{port:8000-8999}</code> tire un nombre et <code>{fruit:pomme|poire|cerise}</code> un mot. Ensuite, <code>{port}</code> répète la même valeur dans la même variante. Les accolades du shell, comme <code>${HOME}</code> ou <code>{1..5}</code>, restent telles quelles.</p></details>
@@ -125,6 +125,10 @@ bash script.sh | grep -q Bonjour =&gt; Ton script doit afficher Bonjour</pre>
 <p id="t-stats"></p>
 <div class="table"><table><thead><tr id="t-head"></tr></thead><tbody id="t-rows"></tbody></table></div>
 <p class="dim">Une seule note par étudiant et par séance. Un étudiant ne voit sa note, sa grille et ton commentaire que si tu lui envoies son retour. Le matricule est déclaré par l'étudiant : contrôle-le avant de reporter les notes.</p></dialog>
+<dialog id="copies" aria-labelledby="k-title"><div class="card-head"><h2 id="k-title">Comparer les copies</h2><span class="grow"></span><button id="k-close">Fermer</button></div>
+<p><strong>Une ressemblance n'est pas une preuve de fraude.</strong> Deux étudiants ont pu s'aider, suivre le même cours ou la même page web. Regarde les commandes et les heures, puis pose des questions à l'oral.</p>
+<p id="k-state" role="status"></p><ol id="k-list"></ol>
+<p id="k-rule" class="dim"></p><p class="dim">Une copie reformulée, avec d'autres noms de fichiers par exemple, n'apparaît pas ici. La liste montre des noms : ne la projette pas.</p></dialog>
 <dialog id="grid-edit" aria-labelledby="g-title"><form>
 <h2 id="g-title">Grille de notation</h2>
 <p class="dim">Chaque critère reçoit un niveau de 0 à 3 et vaut points × niveau / 3. Changer la grille recalcule les notes déjà données. Elle sera proposée pour tes prochaines séances.</p>

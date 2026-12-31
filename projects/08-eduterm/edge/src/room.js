@@ -769,6 +769,23 @@ export class Room extends DurableObject {
     this.#toTeachers({ t: "checked", s: student, result });
   }
 
+  /** Commandes de la classe, pour comparer les copies : celles du TP noté s'il y en a eu un, sans ce que l'enseignant a tapé. */
+  async copies(token) {
+    if (!(await this.#isTeacher(token))) return null;
+    const all = this.#all("SELECT id, name, matricule FROM students ORDER BY name COLLATE NOCASE").map((s) => ({ ...s, run: this.#run(s.id) }));
+    const graded = all.some((s) => s.run.graded);
+    const students = all.filter((s) => Boolean(s.run.graded) === graded).map(({ run, ...s }) => {
+      const typed = this.#typed(s.id, run.run);
+      return { ...s, commands: this.#log.commands(s.id, run.run).filter((c) => !typed.includes(c.cmd.trim())).map(({ ts, cmd, code }) => ({ ts, cmd, code })) };
+    });
+    return { graded, students };
+  }
+
+  /** Tout ce que l'enseignant a tapé sur la machine d'un étudiant. */
+  #typed(student, run) {
+    return this.#all("SELECT data FROM teacher_keys WHERE student = ? AND run = ? ORDER BY id", student, run).map((k) => k.data).join("");
+  }
+
   async grades(token) {
     if (!(await this.#isTeacher(token))) return null;
     const { title, grid } = this.#room();
@@ -1046,12 +1063,13 @@ export class Room extends DurableObject {
     this.#write(); // la page efface sa copie de ce que `next` annonce
     const run = this.#run(id);
     const { title, ask, scene } = this.#room();
-    const { name, hand, code, reason } = this.#one("SELECT name, hand, code, reason FROM students WHERE id = ?", id);
+    const { name, matricule, hand, code, reason } = this.#one("SELECT name, matricule, hand, code, reason FROM students WHERE id = ?", id);
     this.#send(ws, {
       t: "hello",
       title,
       scene,
       name,
+      matricule,
       code,
       run: run.run,
       start: run.start,
@@ -1253,8 +1271,7 @@ export class Room extends DurableObject {
 
   #ask(id, run) {
     const commands = this.#log.commands(id, run);
-    const typed = this.#all("SELECT data FROM teacher_keys WHERE student = ? AND run = ? ORDER BY id", id, run).map((k) => k.data).join("");
-    const questions = chooseQuestions(commands, typed, randomInt);
+    const questions = chooseQuestions(commands, this.#typed(id, run), randomInt);
     const { extra } = this.#one("SELECT extra FROM students WHERE id = ?", id);
     return { ends: Date.now() + answerTime(extra), questions, answers: questions.map(() => ""), pasted: questions.map(() => false), sent: null };
   }

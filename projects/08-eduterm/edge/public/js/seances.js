@@ -1,4 +1,5 @@
 import { prove } from "./account.js";
+import { setupBilan } from "./bilan.js";
 import { MAX_DATES, SCENES, eraseTime, repeats, sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
 import { quotaUse } from "./usage.js";
@@ -372,6 +373,7 @@ form.addEventListener("submit", async (event) => {
     error.textContent = e.message;
   }
 });
+setupBilan(() => rooms);
 $("new").addEventListener("click", () => edit(null));
 $("edit-close").addEventListener("click", () => $("edit").close());
 

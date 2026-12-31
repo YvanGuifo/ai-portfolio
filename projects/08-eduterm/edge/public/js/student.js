@@ -294,6 +294,7 @@ async function hello(message) {
   $("control").hidden = !message.control;
   hand(message.hand, message.reason);
   feedback(message.feedback);
+  reader.owner(`${message.name}, ${message.matricule ?? ""}`.replace(/, $/, ""));
   message.messages.forEach(messages.announce);
   reader.courses(message.courses);
   reader.subject(message.subject, Boolean(message.graded));

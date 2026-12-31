@@ -164,8 +164,8 @@ export default {
       return result ? json(result) : json({ error: "accès refusé" }, 403);
     }
 
-    if (request.method === "GET" && action === "presence") {
-      const result = await target.presence(teacherToken);
+    if (request.method === "GET" && (action === "presence" || action === "copies")) {
+      const result = await target[action](teacherToken);
       return result ? json(result) : json({ error: "accès refusé" }, 403);
     }
 

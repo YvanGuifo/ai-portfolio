@@ -14,9 +14,9 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 | [5. Suivi en direct](#5-suivi-en-direct) | liste, écrans, prise en main, signaux, mains levées, messages, sorties de page |
 | [6. Cours et sujets](#6-cours-et-sujets) | documents, sujet commun, exercices individualisés, exercices vérifiés |
 | [7. TP noté](#7-tp-noté) | machine neuve, chronomètre, temps majoré, remise automatique, alertes, questions à la remise |
-| [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail |
+| [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail, copies qui se ressemblent |
 | [9. Notation](#9-notation) | grille modifiable, notes, statistiques, export CSV |
-| [10. Après la séance](#10-après-la-séance) | export des travaux, séance suivante, suppression, effacement automatique |
+| [10. Après la séance](#10-après-la-séance) | export des travaux, bilan du semestre, séance suivante, suppression, effacement automatique |
 | [11. Interface](#11-interface) | clair et sombre, petits écrans, clavier |
 | [12. Version serveur](#12-version-serveur-docker) | conteneurs, tableau de bord, administration |
 
@@ -138,6 +138,8 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
   exercices d'un TP noté ne se copient pas, ne s'impriment pas et ne se téléchargent pas. L'étudiant les lit seulement dans
   EduTerm. Une adresse web échappe à cette protection, et l'enseignant en est averti. Une capture d'écran, une photo ou les
   outils de développement du navigateur restent possibles.
+- **Filigrane** : le nom et le matricule de l'étudiant s'affichent en travers de tout document d'un TP noté, adresse web comprise. Une
+  photo du sujet dit donc de quel écran elle vient. Cela dissuade sans empêcher : une photo se recadre, et le nom est celui que l'étudiant a déclaré.
 - **Un document comme sujet**, pour toute la classe et dans les mêmes formats : il s'ouvre seul à côté du terminal, en séance
   libre ou pendant un TP noté. Le sujet d'un TP noté reste caché avant le début et disparaît à la fin. Une adresse web reste
   toutefois ouverte à tous ceux qui la connaissent. Ce document compte dans les 10 de la séance.
@@ -193,6 +195,12 @@ Une surveillance en salle reste nécessaire : EduTerm ne voit ni un téléphone,
 Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, ou d'un ordinateur surchargé. L'image Linux ne doit pas
 être reconstruite entre un TP noté et sa vérification.
 
+- **Comparer les copies** : les paires d'étudiants qui partagent des suites de 3 commandes, ou des commandes en échec identiques, que
+  presque personne d'autre n'a tapées. Les commandes communes s'affichent avec l'heure de chacun. Ce que tape plus de 10 % de la classe
+  (et plus de 2 étudiants) est écarté : cela vient sans doute de l'énoncé. L'idée est celle de MOSS
+  ([Schleimer, Wilkerson et Aiken, 2003](https://doi.org/10.1145/872757.872770)), simplifiée. Ce seuil est un choix d'EduTerm, pas un résultat
+  de l'étude, et il n'a pas été mesuré sur une vraie classe. **Une ressemblance n'est pas une preuve de fraude**, et une copie reformulée passe inaperçue.
+
 ## 9. Notation
 
 - **Fiche de notation** à côté du travail : un niveau de 0 à 3 par critère, qui vaut points × niveau / 3, et un commentaire.
@@ -218,6 +226,10 @@ Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, o
 - **Séance suivante**, pour le même groupe : chacun retrouve ses fichiers dans un Linux neuf, même sur un autre ordinateur, avec
   son matricule et son code de reprise. Un absent reprend son travail d'avant. Un TP noté part toujours d'une
   machine vide, et son contenu n'est jamais repris. Limite : 1 Mo compressé par étudiant.
+- **Bilan du semestre**, dans « Mes séances » : l'enseignant coche les séances d'un groupe et obtient, pour chaque étudiant, ses notes, ses
+  présences et sa moyenne sur 20, avec un export CSV. L'étudiant est reconnu par son matricule, même s'il a écrit son nom autrement. Seules les
+  notes complètes comptent, chaque séance pèse autant, et une absence ne vaut pas zéro. Les séances partagées par un collègue sont comprises ;
+  une séance effacée ne l'est plus.
 - **Supprimer une séance** et tout ce que les étudiants y ont laissé. Impossible pendant un TP noté.
 - **Effacement automatique**, au choix : jamais (réglage de départ), ou 30, 90, 180 ou 365 jours après la fin. La date
   s'affiche dans la liste, en rouge les 7 derniers jours ; aucun courriel ne prévient. L'effacement a lieu
