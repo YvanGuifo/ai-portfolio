@@ -16,7 +16,7 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 | [7. TP noté](#7-tp-noté) | machine neuve, chronomètre, temps majoré, remise automatique, alertes, Safe Exam Browser, questions à la remise |
 | [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail, copies qui se ressemblent |
 | [9. Notation](#9-notation) | grille modifiable, notes, statistiques, export CSV |
-| [10. Après la séance](#10-après-la-séance) | export des travaux, bilan du semestre, séance suivante, suppression, effacement automatique |
+| [10. Après la séance](#10-après-la-séance) | export des travaux, bilan du semestre, séance suivante, sauvegarde et restauration, suppression, effacement automatique |
 | [11. Interface](#11-interface) | clair et sombre, petits écrans, clavier |
 | [12. Version serveur](#12-version-serveur-docker) | conteneurs, tableau de bord, administration |
 
@@ -259,6 +259,15 @@ Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, o
   présences et sa moyenne sur 20, avec un export CSV. L'étudiant est reconnu par son matricule, même s'il a écrit son nom autrement. Seules les
   notes complètes comptent, chaque séance pèse autant, et une absence ne vaut pas zéro. Les séances partagées par un collègue sont comprises ;
   une séance effacée ne l'est plus.
+- **Sauvegarder une séance** dans un fichier `.eduterm` : « Autres actions », « Sauvegarder », ou le bouton de la fenêtre de
+  suppression. Réservé au propriétaire ; refusé pendant un TP noté ou tant qu'un étudiant est en ligne.
+- **Restaurer une séance** supprimée ou effacée, depuis la barre de gauche : même lien, étudiants, travaux, notes, cours et
+  collègues, tels qu'au moment de la sauvegarde. Un TP noté se vérifie encore, si l'image Linux du site n'a pas changé.
+  - Une séance qui existe encore n'est jamais remplacée. Seul le compte propriétaire peut restaurer, sur le même site.
+  - Le relais signe le fichier : modifié ou incomplet, il est refusé. Il n'est pas chiffré et contient des données
+    personnelles : à garder dans un endroit protégé, et à supprimer quand la durée de conservation est passée.
+  - Un effacement automatique n'a pas lieu dans les 30 jours qui suivent ; un modèle revient hors du catalogue commun.
+  - Rien n'est sauvegardé tout seul : sans fichier, une suppression reste définitive dans EduTerm.
 - **Supprimer une séance** et tout ce que les étudiants y ont laissé. Impossible pendant un TP noté.
 - **Effacement automatique**, au choix : jamais (réglage de départ), ou 30, 90, 180 ou 365 jours après la fin. La date
   s'affiche dans la liste, en rouge les 7 derniers jours ; aucun courriel ne prévient. L'effacement a lieu

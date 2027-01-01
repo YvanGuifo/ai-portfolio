@@ -8,6 +8,7 @@ import { EXAM, HTML, MAX_COURSES, isShown } from "../public/js/course.js";
 import { compareClass, findListed, matriculeKey } from "../public/js/classlist.js";
 import { cleanLevels, feedback } from "../public/js/grades.js";
 import { draw, parseChecks, randomInt } from "../public/js/subject.js";
+import { putPage, seal, takePage, unseal } from "./backup.js";
 import { JOURNAL, Log } from "./log.js";
 import { cleanKeys, proves } from "../public/js/seb.js";
 import { answerTime, answered, chooseQuestions, shownQuiz } from "./questions.js";
@@ -19,6 +20,8 @@ const MAX_TRAIL = 300; // lignes d'alertes et de navigation par étudiant et par
 const MAX_MESSAGE = 256 * 1024;
 const LATE_MS = 30_000;
 const DAY_MS = 86_400_000;
+const HALF_RESTORED_MS = 3_600_000; // une restauration interrompue ne laisse rien
+const RESTORED_MS = 30 * DAY_MS; // une séance restaurée ne s'efface pas avant
 const AFTER_END_MS = 5000; // temps que le signal de fin arrive chez l'étudiant
 const MAX_WORK = 1_900_000; // une valeur SQLite est limitée à 2 Mo
 const LAST_ANSWERS_MS = 15_000; // temps que les dernières réponses arrivent, malgré une courte coupure
@@ -74,44 +77,46 @@ export class Room extends DurableObject {
         return rows;
       },
     };
-    // Classes créées avant l'ajout de la durée, puis des horaires.
-    if (this.#exists()) {
-      if (!this.#one("SELECT 1 FROM pragma_table_info('alerts') WHERE name = 'soft'"))
-        this.sql.exec("ALTER TABLE alerts ADD COLUMN soft INTEGER");
-      const columns = this.#all("SELECT name FROM pragma_table_info('room')").map((c) => c.name);
-      for (const name of ["began", "ends", "starts", "until", "keep", "erase", "removed", "model", "ask"])
-        if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
-      if (!columns.includes("starts"))
-        this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
-      if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'hand'"))
-        this.sql.exec(`ALTER TABLE students ADD COLUMN hand INTEGER; ${MESSAGES}`);
-      if (!this.#one("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'reply'"))
-        for (const column of ["reply TEXT", "replied INTEGER", "seen INTEGER"]) this.sql.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
-      if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'extra'"))
-        this.sql.exec("ALTER TABLE students ADD COLUMN extra INTEGER DEFAULT 0");
-      if (!columns.includes("grid"))
-        this.sql.exec(`ALTER TABLE room ADD COLUMN grid TEXT; ALTER TABLE runs ADD COLUMN checked TEXT; ${MARKS}`);
-      if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'courses'")) this.sql.exec(COURSES);
-      else if (!this.#one("SELECT 1 FROM pragma_table_info('courses') WHERE name = 'subject'"))
-        this.sql.exec("ALTER TABLE courses ADD COLUMN subject INTEGER DEFAULT 0; ALTER TABLE courses ADD COLUMN type TEXT");
-      if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'teachers'")) this.sql.exec(TEACHERS);
-      if (!columns.includes("subject")) this.sql.exec(`ALTER TABLE room ADD COLUMN subject TEXT; ${SUBJECTS}`);
-      if (!this.#one("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'quiz'")) this.sql.exec("ALTER TABLE runs ADD COLUMN quiz TEXT");
-      if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'results'")) this.sql.exec(RESULTS);
-      if (!columns.includes("list")) this.sql.exec("ALTER TABLE room ADD COLUMN list TEXT");
-      if (!columns.includes("previous")) {
-        this.sql.exec("ALTER TABLE room ADD COLUMN previous TEXT; ALTER TABLE students ADD COLUMN code TEXT");
-        for (const { id } of this.#all("SELECT id FROM students")) this.sql.exec("UPDATE students SET code = ? WHERE id = ?", randomText(10), id);
-      }
-      if (!columns.includes("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT");
-      if (!columns.includes("upcoming")) this.sql.exec(`ALTER TABLE room ADD COLUMN upcoming TEXT; ALTER TABLE students ADD COLUMN reason TEXT; ${FEEDBACK}`);
-      if (!columns.includes("published")) this.sql.exec("ALTER TABLE room ADD COLUMN published INTEGER; ALTER TABLE room ADD COLUMN seb TEXT; ALTER TABLE students ADD COLUMN free INTEGER; ALTER TABLE students ADD COLUMN pair INTEGER");
-      if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'journal'")) this.sql.exec(JOURNAL);
-      this.#log = new Log(this.sql.exec);
-      if (!columns.includes("dates")) {
-        this.sql.exec("ALTER TABLE room ADD COLUMN dates TEXT");
-        this.#schedule(); // l'heure de fin compte maintenant
-      }
+    if (this.#exists()) this.#update();
+  }
+
+  /** Complète les tables d'une séance créée, ou sauvegardée, par une version plus ancienne. */
+  #update() {
+    if (!this.#one("SELECT 1 FROM pragma_table_info('alerts') WHERE name = 'soft'"))
+      this.sql.exec("ALTER TABLE alerts ADD COLUMN soft INTEGER");
+    const columns = this.#all("SELECT name FROM pragma_table_info('room')").map((c) => c.name);
+    for (const name of ["began", "ends", "starts", "until", "keep", "erase", "removed", "model", "ask"])
+      if (!columns.includes(name)) this.sql.exec(`ALTER TABLE room ADD COLUMN ${name} INTEGER`);
+    if (!columns.includes("starts"))
+      this.sql.exec(`UPDATE room SET starts = created; ALTER TABLE students ADD COLUMN matricule TEXT; ${VISITS_AND_WORKS}`);
+    if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'hand'"))
+      this.sql.exec(`ALTER TABLE students ADD COLUMN hand INTEGER; ${MESSAGES}`);
+    if (!this.#one("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'reply'"))
+      for (const column of ["reply TEXT", "replied INTEGER", "seen INTEGER"]) this.sql.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
+    if (!this.#one("SELECT 1 FROM pragma_table_info('students') WHERE name = 'extra'"))
+      this.sql.exec("ALTER TABLE students ADD COLUMN extra INTEGER DEFAULT 0");
+    if (!columns.includes("grid"))
+      this.sql.exec(`ALTER TABLE room ADD COLUMN grid TEXT; ALTER TABLE runs ADD COLUMN checked TEXT; ${MARKS}`);
+    if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'courses'")) this.sql.exec(COURSES);
+    else if (!this.#one("SELECT 1 FROM pragma_table_info('courses') WHERE name = 'subject'"))
+      this.sql.exec("ALTER TABLE courses ADD COLUMN subject INTEGER DEFAULT 0; ALTER TABLE courses ADD COLUMN type TEXT");
+    if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'teachers'")) this.sql.exec(TEACHERS);
+    if (!columns.includes("subject")) this.sql.exec(`ALTER TABLE room ADD COLUMN subject TEXT; ${SUBJECTS}`);
+    if (!this.#one("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'quiz'")) this.sql.exec("ALTER TABLE runs ADD COLUMN quiz TEXT");
+    if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'results'")) this.sql.exec(RESULTS);
+    if (!columns.includes("list")) this.sql.exec("ALTER TABLE room ADD COLUMN list TEXT");
+    if (!columns.includes("previous")) {
+      this.sql.exec("ALTER TABLE room ADD COLUMN previous TEXT; ALTER TABLE students ADD COLUMN code TEXT");
+      for (const { id } of this.#all("SELECT id FROM students")) this.sql.exec("UPDATE students SET code = ? WHERE id = ?", randomText(10), id);
+    }
+    if (!columns.includes("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT");
+    if (!columns.includes("upcoming")) this.sql.exec(`ALTER TABLE room ADD COLUMN upcoming TEXT; ALTER TABLE students ADD COLUMN reason TEXT; ${FEEDBACK}`);
+    if (!columns.includes("published")) this.sql.exec("ALTER TABLE room ADD COLUMN published INTEGER; ALTER TABLE room ADD COLUMN seb TEXT; ALTER TABLE students ADD COLUMN free INTEGER; ALTER TABLE students ADD COLUMN pair INTEGER");
+    if (!this.#one("SELECT 1 FROM sqlite_master WHERE name = 'journal'")) this.sql.exec(JOURNAL);
+    this.#log = new Log(this.sql.exec);
+    if (!columns.includes("dates")) {
+      this.sql.exec("ALTER TABLE room ADD COLUMN dates TEXT");
+      this.#schedule(); // l'heure de fin compte maintenant
     }
   }
 
@@ -131,8 +136,7 @@ export class Room extends DurableObject {
   #report() {
     const { written, messages, requests, ms } = this.#spent;
     this.#spent = { written: 0, messages: 0, requests: 0, ms: 0 };
-    const site = this.env.SITE.get(this.env.SITE.idFromName("site"));
-    const sent = site.spend({ written, requests: requests + Math.ceil(messages / 20), seconds: Math.round(ms / 1000) });
+    const sent = this.#site().spend({ written, requests: requests + Math.ceil(messages / 20), seconds: Math.round(ms / 1000) });
     this.ctx.waitUntil(sent.catch((error) => console.error("consommation non déclarée", error)));
   }
 
@@ -502,6 +506,46 @@ export class Room extends DurableObject {
     if (!(await this.#isOwner(token))) return { error: "accès refusé", status: 403 };
     if (this.#room().graded) return { error: "un TP noté est en cours : termine-le d'abord", status: 409 };
     return this.#erase();
+  }
+
+  // ------------------------------------------------------------- sauvegarde
+  #site() {
+    return this.env.SITE.get(this.env.SITE.idFromName("site"));
+  }
+
+  /** Une page de la sauvegarde. Classe calme exigée : une ligne écrite entre deux pages décalerait les suivantes. */
+  async backup(token, room, stamp, at) {
+    if (!(await this.#isOwner(token))) return { error: "accès refusé", status: 403 };
+    this.#count("requests");
+    const secret = await this.#site().backupKey();
+    const { graded, title, token: owner } = this.#room();
+    if (graded) return { error: "un TP noté est en cours : termine-le d'abord", status: 409 };
+    if (this.#all("SELECT id FROM students").some(({ id }) => this.#online(id))) return { error: "des étudiants sont encore en ligne : recommence après leur départ", status: 409 };
+    this.#write();
+    const page = takePage((query, ...params) => this.ctx.storage.sql.exec(query, ...params), at);
+    return { page: await seal(secret, { room, title, owner, stamp, ...page }) };
+  }
+
+  /** Range une page de sauvegarde. Jamais par-dessus une séance qui existe, et seulement pour son propriétaire. */
+  async restore(token, room, line) {
+    const page = await unseal(await this.#site().backupKey(), line);
+    if (!page) return { error: "ce fichier a été modifié, ou ne vient pas de ce site", status: 400 };
+    if (page.room !== room) return { error: "ce fichier est celui d'une autre séance", status: 400 };
+    if (page.owner !== (await hashToken(token))) return { error: "cette séance appartient à un autre compte", status: 403 };
+    if (this.#exists()) return { error: "cette séance existe encore : supprime-la d'abord si tu veux revenir à la sauvegarde", status: 409 };
+    this.#count("requests");
+    if (page.at === "0.0") {
+      await this.ctx.storage.deleteAll(); // reste d'un essai interrompu
+      await this.ctx.storage.setAlarm(Date.now() + HALF_RESTORED_MS);
+    }
+    if (!this.ctx.storage.transactionSync(() => putPage(this.sql.exec, page))) return { error: "la restauration a été interrompue : recommence", status: 409 };
+    if (page.next !== null) return {};
+    this.#update();
+    // Le modèle a quitté le catalogue, et une date d'effacement passée ferait disparaître la séance aussitôt.
+    this.sql.exec("UPDATE room SET published = 0, erase = max(erase, ?)", Date.now() + RESTORED_MS);
+    this.#schedule();
+    this.#report();
+    return { teachers: this.#all("SELECT token FROM teachers").map((t) => t.token) };
   }
 
   /** Efface un étudiant et tout ce qu'il a laissé. Il peut revenir par le lien, comme un nouvel étudiant. */
@@ -1850,7 +1894,7 @@ export class Room extends DurableObject {
   }
 
   async alarm() {
-    if (!this.#exists()) return;
+    if (!this.#exists()) return void (await this.ctx.storage.deleteAll());
     const { erase } = this.#room();
     this.#settle();
     if (!this.#advance()) this.#hours();

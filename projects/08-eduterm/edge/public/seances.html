@@ -4,13 +4,13 @@
 <body class="teacher">
 <header class="bar"><a class="brand" href="/">EduTerm</a><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
 <div id="fold" class="fold"><button id="new" class="primary">Nouvelle séance</button>
-<nav class="rows" aria-labelledby="list-title"><h2 id="list-title">Mes séances</h2><a href="#current">En cours <span id="n-current">0</span></a><a href="#planned">Programmées <span id="n-planned">0</span></a><a href="#past">Passées <span id="n-past">0</span></a><a href="#models">Modèles de TP <span id="n-models">0</span></a><a href="#catalog">Catalogue commun <span id="n-catalog">0</span></a><button id="to-bilan">Bilan du semestre</button></nav>
+<nav class="rows" aria-labelledby="list-title"><h2 id="list-title">Mes séances</h2><a href="#current">En cours <span id="n-current">0</span></a><a href="#planned">Programmées <span id="n-planned">0</span></a><a href="#past">Passées <span id="n-past">0</span></a><a href="#models">Modèles de TP <span id="n-models">0</span></a><a href="#catalog">Catalogue commun <span id="n-catalog">0</span></a><button id="to-bilan">Bilan du semestre</button><button id="to-restore">Restaurer une séance</button></nav>
 <div class="rows"><h2>Mon compte</h2><p id="login" class="state"></p><a id="admin" href="/admin" hidden>Administration</a><button id="password">Changer de mot de passe</button><button id="logout">Se déconnecter</button></div>
 <div class="theme" role="group" aria-label="Affichage"><button type="button" data-mode-set="light">Clair</button><button type="button" data-mode-set="dark">Sombre</button></div></div></header>
 <main>
 <div class="agenda"><h1>Mes séances</h1></div>
 <p id="usage" class="dim" hidden></p>
-<p id="problem" class="error" role="alert"></p>
+<p id="problem" class="error" role="alert"></p><p id="done" role="status"></p>
 <div id="empty" hidden><h2>Aucune séance pour l'instant.</h2><p>Crée la première : elle peut commencer tout de suite ou plus tard.</p></div>
 <section id="current" class="sessions" hidden><h2>En cours</h2><ul></ul></section>
 <section id="planned" class="sessions" hidden><h2>Programmées</h2><ul></ul></section>
@@ -56,11 +56,21 @@
 <dialog id="remove" aria-labelledby="r-title"><form>
 <h2 id="r-title"></h2>
 <p id="r-count"></p><p id="r-online" class="error"></p>
-<p>C'est définitif. Les notes et les travaux s'exportent depuis <a id="r-open">la page de la séance</a>.</p>
-<label class="tick"><input type="checkbox" required>J'ai exporté ce que je veux garder</label>
+<p>Sans sauvegarde, c'est définitif. Avec elle, tu pourras remettre la séance en place. Les notes et les travaux s'exportent depuis <a id="r-open">la page de la séance</a>.</p>
+<div class="actions"><button id="r-save" type="button">Télécharger une sauvegarde</button></div><p id="r-saved" role="status"></p>
+<label class="tick"><input type="checkbox" required>J'ai vérifié que mon ordinateur contient ce que je veux garder</label>
 <p class="dim">Cloudflare, qui héberge EduTerm, garde encore de quoi restaurer ces données pendant 30 jours.</p>
 <p class="error" role="alert"></p>
 <div class="actions"><button class="danger">Supprimer définitivement</button><button id="remove-close" type="button">Annuler</button></div>
+</form></dialog>
+<dialog id="restore" aria-labelledby="t-title"><form>
+<h2 id="t-title">Restaurer une séance</h2>
+<p>Une séance supprimée revient avec le même lien, ses étudiants, leurs travaux et leurs notes, tels qu'au moment de la sauvegarde.</p>
+<label>Fichier de sauvegarde, en .eduterm<input name="file" type="file" accept=".eduterm" required></label>
+<p id="t-state" role="status"></p>
+<p class="dim">Une séance qui existe encore n'est jamais remplacée. Si un étudiant a demandé l'effacement de ses données depuis, supprime-le à nouveau après la restauration.</p>
+<p class="error" role="alert"></p>
+<div class="actions"><button class="primary" disabled>Restaurer</button><button id="restore-close" type="button">Fermer</button></div>
 </form></dialog>
 <dialog id="bilan" aria-labelledby="bilan-title"><div class="card-head"><h2 id="bilan-title">Bilan du semestre</h2><span class="grow"></span><button id="b-close">Fermer</button></div>
 <form><p>Coche les séances d'un même groupe : EduTerm rassemble les notes et les présences de chaque étudiant, reconnu par son matricule.</p>

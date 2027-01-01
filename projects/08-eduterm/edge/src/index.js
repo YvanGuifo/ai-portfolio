@@ -16,6 +16,7 @@ const json = (body, status = 200, cookies = []) =>
 
 const ROOM = /^[a-z0-9]{10}$/;
 const DAY = 86_400;
+const MAX_PAGE = 8_000_000; // une page de sauvegarde, en octets
 const BAD_DATES = "autres dates refusées : elles doivent être à venir, après la première séance, sans se chevaucher, et 60 au plus";
 const cookie = (name, value, age = 30 * DAY) =>
   `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
@@ -127,6 +128,25 @@ export default {
       if (result.error) return json({ error: result.error }, result.status);
       if (result.published) await site(env).withdraw(room);
       await (await space(env, teacherToken)).remove(room);
+      return json({});
+    }
+
+    if (request.method === "GET" && action === "backup") {
+      const [stamp, at] = [Number(url.searchParams.get("stamp")), url.searchParams.get("at") ?? ""];
+      if (!Number.isSafeInteger(stamp) || !/^\d{1,3}\.\d{1,9}$/.test(at)) return json({ error: "demande invalide" }, 400);
+      const { page, error, status } = await target.backup(teacherToken, room, stamp, at);
+      return error ? json({ error }, status) : new Response(page, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    }
+
+    if (request.method === "POST" && action === "restore") {
+      const token = await owner(request, env);
+      if (!token) return json({ error: "connecte-toi d'abord" }, 401);
+      const size = Number(request.headers.get("Content-Length"));
+      if (!size || size > MAX_PAGE) return json({ error: "sauvegarde illisible" }, 413);
+      const { teachers, error, status } = await target.restore(token, room, await request.text());
+      if (error) return json({ error }, status);
+      // Dernière page rangée : la séance revient dans la liste de son propriétaire et de ses collègues.
+      if (teachers) for (const id of [await hashToken(token), ...teachers]) await env.TEACHERS.get(env.TEACHERS.idFromName(id)).add(room);
       return json({});
     }
 

@@ -1,6 +1,7 @@
 // Un seul objet pour tout le site : la consommation du jour et la liste des comptes enseignants.
 import { DurableObject } from "cloudflare:workers";
 import { quotaDay } from "../public/js/usage.js";
+import { randomText } from "./secrets.js";
 
 const DAY_MS = 86_400_000;
 const KEPT_DAYS = 30;
@@ -16,7 +17,8 @@ export class Site extends DurableObject {
       CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, written INTEGER, requests INTEGER, seconds INTEGER) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS accounts (login TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS catalog (id TEXT PRIMARY KEY, title TEXT, author TEXT, note TEXT, minutes INTEGER, ts INTEGER) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, ts INTEGER, action TEXT, login TEXT);`);
+      CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, ts INTEGER, action TEXT, login TEXT);
+      CREATE TABLE IF NOT EXISTS backup (key TEXT);`);
   }
 
   /** Une séance déclare ce qu'elle a consommé depuis sa dernière déclaration. Celle-ci coûte aussi une écriture et une requête. */
@@ -41,6 +43,12 @@ export class Site extends DurableObject {
     const seen = this.#sql.exec("SELECT seen FROM accounts WHERE login = ?", login).toArray()[0]?.seen ?? 0;
     if (now - seen > DAY_MS) this.#sql.exec("INSERT INTO accounts VALUES (?1, ?2) ON CONFLICT DO UPDATE SET seen = ?2", login, now);
     return this.usage();
+  }
+
+  /** Clé qui signe les sauvegardes, tirée à la première. Elle ne quitte jamais le relais. */
+  backupKey() {
+    if (!this.#sql.exec("SELECT 1 FROM backup").toArray().length) this.#sql.exec("INSERT INTO backup VALUES (?)", randomText(40));
+    return this.#sql.exec("SELECT key FROM backup").one().key;
   }
 
   /** Trace des actions de l'administrateur. */
