@@ -97,6 +97,8 @@ node e2e/suppression.mjs         # suppression d'une séance et de ses données
 node e2e/sauvegarde.mjs          # sauvegarde en un fichier, suppression, restauration à l'identique, fichiers refusés
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
+node e2e/depart.mjs              # fichiers de départ : séance libre, TP noté, relecture, suite ; travail téléchargé par l'étudiant
+node e2e/demonstration.mjs       # terminal de l'enseignant en direct : retard, binôme, coupure, TP noté
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
 node e2e/liste.mjs               # liste de la classe : import CSV, entrées refusées, absents, séance suivante
 node e2e/exercices.mjs           # exercices vérifiés : indices, avancée de la classe, résultats forgés, TP noté

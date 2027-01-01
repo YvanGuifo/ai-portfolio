@@ -84,11 +84,11 @@ try {
   await post(student, `/api/rooms/${room}/join`, { name: "Alice", matricule: "1" });
   await student.goto(`${BASE}/student?c=${room}`);
   await student.waitForFunction(() => document.getElementById("boot").classList.contains("done"), null, { timeout: 60_000 });
-  const wide = (await student.locator(".window").boundingBox()).width;
+  const wide = (await student.locator(".desk > .window").boundingBox()).width;
   await student.click("#course-open");
   await student.locator("#course-view .sheet.drawn").waitFor(); // coché « TP noté » : dessiné par EduTerm, en lecture seule
   assert.equal(await status(student, `/api/rooms/${room}/course/1`), 403);
-  const [course, terminal] = [await student.locator("#course").boundingBox(), await student.locator(".window").boundingBox()];
+  const [course, terminal] = [await student.locator("#course").boundingBox(), await student.locator(".desk > .window").boundingBox()];
   assert.ok(terminal.width < wide && course.x + course.width <= terminal.x && terminal.x + terminal.width <= 1280, JSON.stringify({ course, terminal }));
   await student.click("#term");
   await student.keyboard.type("echo a-cote-$((3*7))\n", { delay: 20 });

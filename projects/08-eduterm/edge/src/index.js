@@ -4,6 +4,7 @@ import { MAX_LIST, checkClass } from "../public/js/classlist.js";
 import { HTML, MAX_FILE, PAGE_POLICY, SEALED_POLICY, cleanName, cleanUrl, cleanWhen, framable, isPdf, readsInside } from "../public/js/course.js";
 import { MAX_COMMENT, cleanGrid } from "../public/js/grades.js";
 import { cleanCode, cleanDates, cleanMessage, validKeep, validMinutes, validScene, validStart } from "../public/js/journal.js";
+import { MAX_KIT, TAR_END, join } from "../public/js/kit.js";
 import { MAX_RESERVE, checkReserve } from "../public/js/subject.js";
 import { hashToken, randomText, sameSecret } from "./secrets.js";
 export { Account } from "./account.js";
@@ -205,6 +206,34 @@ export default {
       const mine = student === "me";
       const { data, status } = await target.begin(mine ? readCookie(request, `s_${room}`) : teacherToken, mine ? null : Number(student));
       return data ? archive(data) : json({ error: "aucun fichier repris" }, status);
+    }
+
+    if (request.method === "GET" && action === "mine" && (student === "home" || student === "commands")) {
+      const { data, commands, status } = await target.mine(readCookie(request, `s_${room}`), student);
+      return data ? archive(data) : commands ? json({ commands }) : json({ error: status === 409 ? "un TP noté est en cours" : "aucun travail enregistré" }, status);
+    }
+
+    if (action === "kit") {
+      if (request.method === "GET" && !student) {
+        const list = await target.kits(teacherToken);
+        return list ? json(list) : json({ error: "accès refusé" }, 403);
+      }
+      if (request.method === "GET") {
+        const who = student === "me" ? null : student === "free" ? student : Number(student);
+        const { parts, status } = await target.kit(who === null ? readCookie(request, `s_${room}`) : teacherToken, who);
+        return parts ? archive(join([...parts.map((p) => new Uint8Array(p)), TAR_END])) : json({ error: "fichiers indisponibles" }, status);
+      }
+      if (request.method !== "POST") return json({ error: "méthode refusée" }, 405);
+      if (student) {
+        const { exam, remove } = await body(request);
+        const { busy, error, status } = await target.changeKit(teacherToken, Number(student), { exam: cleanWhen(exam), remove: remove === true });
+        return error ? json({ error }, status) : json({ busy });
+      }
+      if (!(await target.owns(teacherToken))) return json({ error: "accès refusé" }, 403);
+      const size = Number(request.headers.get("Content-Length"));
+      if (!size || size > MAX_KIT) return json({ error: "512 Ko de fichiers au plus par séance" }, 413);
+      const { busy, error, status } = await target.addKit(teacherToken, await request.arrayBuffer(), cleanWhen(Number(request.headers.get("X-Exam"))));
+      return error ? json({ error }, status) : json({ busy }, 201);
     }
 
     if (request.method === "GET" && action === "log" && student) {

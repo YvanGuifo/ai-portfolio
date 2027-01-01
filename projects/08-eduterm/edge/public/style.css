@@ -132,6 +132,13 @@ body { --scene: url("/img/fonds/massif.svg"); --scene-y: 9%; --veil: linear-grad
 .desk { display: flex; gap: 1rem; }
 .desk .window { flex: none; align-self: start; }
 #course { display: flex; flex-direction: column; gap: .5rem; flex: none; width: 34%; min-width: 18rem; max-width: 70%; resize: horizontal; overflow: hidden; }
+#demo > * + * { margin-top: .75rem; }
+.student #demo { flex: none; align-self: start; width: 42%; min-width: 0; }
+.student #demo .window { width: 100%; }
+.student #demo h2 { font-size: 1.05rem; }
+/* Cours, démonstration et terminal ne tiennent pas côte à côte : la démonstration passe au-dessus. */
+.desk:has(#demo:not([hidden])):has(#course:not([hidden])) { flex-wrap: wrap; }
+.desk:has(#course:not([hidden])) #demo { width: 100%; }
 #course-view { flex: 1; min-height: max(24rem, 100vh - 16rem); overflow: hidden; }
 #course-view iframe { display: block; width: 100%; height: 100%; border: 1px solid var(--line); background: #fff; }
 #course-view > p { padding: 1.25rem 0; }
@@ -413,9 +420,9 @@ dialog::backdrop { background: var(--shade); }
 .documents li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem 1rem; align-items: center; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
 .documents select { min-width: 0; max-width: 100%; }
 .documents a { font-weight: 600; overflow-wrap: anywhere; }
-#courses { width: min(46rem, 94vw); }
-#courses > * + * { margin-top: 1rem; }
-#courses h3 { margin: 0 0 .75rem; }
+#courses, #kits { width: min(46rem, 94vw); }
+#courses > * + *, #kits > * + *, #i-form > * + * { margin-top: 1rem; }
+#courses h3, #kits h3 { margin: 0 0 .75rem; }
 .tick { display: flex; gap: .6rem; align-items: center; min-height: 44px; font-weight: 400; }
 form .tick input, .tick input { width: 1.2rem; min-height: 1.2rem; flex: none; margin: 0; accent-color: var(--ink); }
 #notes { width: min(66rem, 96vw); }
@@ -435,7 +442,7 @@ form .tick input, .tick input { width: 1.2rem; min-height: 1.2rem; flex: none; m
 #subject > * + *, #subject .part > * + *, #d-form > * + * { margin-top: 1rem; }
 #subject .part { padding-top: 1rem; border-top: 1px solid var(--line); }
 #subject h3 { margin: 0; }
-#subject summary, .subject summary, #v-subject summary, #v-quiz summary { width: fit-content; padding: .5rem 0; cursor: pointer; font-weight: 600; }
+#kits summary, #subject summary, .subject summary, #v-subject summary, #v-quiz summary { width: fit-content; padding: .5rem 0; cursor: pointer; font-weight: 600; }
 fieldset.exercise { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line); }
 fieldset.exercise .head { display: grid; grid-template-columns: minmax(0, 1fr) 14rem; gap: .5rem .75rem; }
 fieldset.exercise .variant { margin: 1rem 0; padding-top: 1rem; border-top: 1px solid var(--line); }
@@ -480,6 +487,7 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   .review { grid-template-columns: minmax(0, 1fr); }
   .desk { flex-direction: column; }
   #course { flex: none; width: 100%; max-width: none; height: 60vh; resize: vertical; }
+  .student #demo { width: 100%; }
   #course-view { min-height: 0; }
   .list-view .head { display: none; }
   .list-view .line { grid-template-columns: minmax(0, 1fr) auto; }

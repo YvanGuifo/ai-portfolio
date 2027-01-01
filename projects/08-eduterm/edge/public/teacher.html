@@ -4,7 +4,7 @@
 <body class="teacher">
 <header class="bar"><a class="brand" href="/">EduTerm</a><span id="net" class="badge" role="status">connexion…</span><button type="button" class="menu" aria-expanded="false" aria-controls="fold">Menu</button>
 <nav id="fold" class="fold" aria-label="Séance">
-<div class="rows"><h2>Animer</h2><button id="say-all" hidden>Écrire à la classe</button><button id="course-manage">Cours</button><button id="subject-manage">Sujet et exercices</button><button id="class-manage">Liste de la classe</button><button id="presence" hidden>Présence</button></div>
+<div class="rows"><h2>Animer</h2><button id="say-all" hidden>Écrire à la classe</button><button id="demo-open" hidden>Montrer mon terminal</button><button id="course-manage">Cours</button><button id="kit-manage">Fichiers de départ</button><button id="subject-manage">Sujet et exercices</button><button id="class-manage">Liste de la classe</button><button id="presence" hidden>Présence</button></div>
 <div class="rows"><h2>Évaluer</h2><button id="to-graded" hidden></button><button id="to-ask" hidden>Explique ton travail</button><button id="to-seb" hidden>Safe Exam Browser</button><button id="to-time" hidden>Temps majoré</button><button id="to-review" hidden>Vérifier et revoir</button><button id="compare" hidden>Comparer les copies</button><button id="grades" hidden>Notes et grille</button></div>
 <div class="rows"><h2>Conclure</h2><button id="export" hidden>Exporter les travaux</button><a data-next="suite" hidden>Séance suivante</a><a data-next="reutiliser" hidden>Réutiliser</a><a data-next="partager" hidden>Partager</a><a data-next="effacement" hidden>Effacement automatique</a></div>
 <div class="rows"><a href="/seances">Mes séances</a><button id="copy">Copier le lien étudiant</button></div>
@@ -18,6 +18,9 @@
 <p id="seb-state" class="dim" role="status"></p>
 <div class="actions"><button id="graded" class="primary">Démarrer un TP noté</button><button id="more" hidden>Ajouter 5 minutes</button></div></section>
 </div>
+<section id="demo" aria-labelledby="x-title" hidden><div class="card-head"><h2 id="x-title">Mon terminal</h2><span class="grow"></span><button id="x-show" class="primary" disabled>Montrer à la classe</button><button id="x-close">Fermer</button></div>
+<p id="x-state" role="status"></p><div class="window"><div id="x-term" class="term"></div></div>
+<p class="dim">Une machine à toi, avec les fichiers de départ de la séance libre. Les étudiants la voient à côté de la leur sans pouvoir y taper, et rien n'en est enregistré. Elle occupe environ 750 Mo de mémoire dans cet onglet et s'efface à la fermeture.</p></section>
 <p id="export-state" class="dim" role="status"></p><p id="notes-state" class="error" role="alert"></p>
 <div id="model-note" hidden><h2>Prépare ton modèle.</h2><p>Ajoute les cours et le sujet, puis règle la grille dans « Notes et grille ». Chaque séance créée à partir de ce modèle en reçoit une copie : changer le modèle ensuite ne touche pas les séances déjà créées.</p></div><div id="empty"><h2>Ta classe est prête.</h2><p>Envoie le lien aux étudiants : leurs écrans apparaîtront ici dès qu'ils arrivent.</p></div><section id="look" aria-labelledby="look-title" hidden><h2 id="look-title">À voir maintenant</h2><p id="hands" role="status"></p><ul id="queue"></ul><p class="dim">Les mains levées d'abord, dans l'ordre d'appel, puis les réponses à tes messages. Le reste est un simple signal : 5 minutes sans activité ou 3 commandes échouées de suite.</p></section>
 <section id="blocks" class="solved" aria-labelledby="blocks-title" hidden><h2 id="blocks-title">Blocages communs</h2><ul id="blocks-list"></ul><p class="dim">Étudiants en ligne dont le dernier essai de cette commande a échoué, depuis 10 minutes au plus. Affiché à partir de 3, sans nom.</p></section>
@@ -30,7 +33,7 @@
 <label class="custom">Autre durée, en minutes<input id="minutes" type="number" min="1" max="480" step="1" inputmode="numeric" value="90"></label></fieldset>
 <label class="tick"><input id="ask" type="checkbox" checked>À la remise, poser à chacun 3 questions sur ses propres commandes (6 minutes de plus, sans toucher au TP rendu)</label>
 <p id="start-end" role="status"></p>
-<p class="dim">Chaque étudiant reçoit une machine neuve et perd ses fichiers actuels. À la fin du temps, les travaux sont remis automatiquement.</p>
+<p class="dim">Chaque étudiant reçoit une machine neuve, avec les fichiers de départ prévus pour le TP noté, et perd ses fichiers actuels. À la fin du temps, les travaux sont remis automatiquement.</p>
 <div class="actions"><button id="go" class="primary" value="go">Lancer pour toute la classe</button><button value="cancel" formnovalidate>Annuler</button></div>
 </form></dialog>
 <dialog id="seb" aria-labelledby="b-title"><form>
@@ -67,6 +70,17 @@
 <p id="c-state" role="status"></p><p id="c-error" class="error" role="alert"></p>
 <button id="c-add" class="primary">Ajouter</button></form>
 <p class="dim">« Pendant un TP noté seulement » : les étudiants ne voient ni le document ni son nom avant le début, et il disparaît à la fin. « En séance libre seulement » : EduTerm le cache pendant l'épreuve, mais un étudiant peut l'avoir gardé ailleurs.</p><p class="dim">Un document montré pendant un TP noté se lit seulement dans EduTerm : ni copie, ni téléchargement, ni impression, avec le nom et le matricule de l'étudiant en filigrane. Une adresse web échappe à la lecture seule. Une capture d'écran ou une photo restent possibles.</p></dialog>
+<dialog id="kits" aria-labelledby="i-title"><div class="card-head"><h2 id="i-title">Fichiers de départ</h2><span class="grow"></span><button id="i-close" type="button">Fermer</button></div>
+<p>Scripts, données ou squelettes de code : chaque étudiant les trouve dans son dossier personnel dès que sa machine s'ouvre.</p>
+<p id="i-none" class="dim">Aucun fichier pour l'instant.</p><ul id="i-list" class="documents"></ul>
+<form id="i-form"><h3>Ajouter des fichiers</h3>
+<label>Un ou plusieurs fichiers<input name="files" type="file" multiple></label>
+<label>Ou un dossier entier, gardé avec son nom<input name="folder" type="file" webkitdirectory></label>
+<label>Quand les donner<select name="exam"><option value="0">En séance libre seulement</option><option value="1">En séance libre et pendant un TP noté</option><option value="2">Pendant un TP noté seulement</option></select></label>
+<p id="i-state" role="status"></p><p id="i-error" class="error" role="alert"></p>
+<button id="i-add" class="primary">Ajouter</button></form>
+<p id="i-room" class="dim"></p>
+<p class="dim">N'y mets pas le corrigé. Un fichier que l'étudiant a déjà, sous le même nom, n'est jamais remplacé. Un script qui commence par «&nbsp;#!&nbsp;» est exécutable. «&nbsp;Pendant un TP noté seulement&nbsp;»&nbsp;: rien n'est annoncé avant le début.</p></dialog>
 <dialog id="subject" aria-labelledby="s-title"><div class="card-head"><h2 id="s-title">Sujet de la séance</h2><span class="grow"></span><button id="s-close" type="button">Fermer</button></div>
 <p>Donne un document à toute la classe, des exercices différents à chacun, ou les deux.</p>
 <section class="part" aria-labelledby="d-title"><h3 id="d-title">Un document pour toute la classe</h3>

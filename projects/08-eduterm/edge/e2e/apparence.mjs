@@ -151,7 +151,7 @@ try {
   const font = await alice.evaluate(() => document.fonts.check('16px "JetBrains Mono"') && document.fonts.check('16px "Gloock"'));
   assert.equal(font, true);
   await look(alice, "etudiant");
-  const [box, view] = [await alice.locator(".window").boundingBox(), await alice.locator("#course").boundingBox()];
+  const [box, view] = [await alice.locator(".desk > .window").boundingBox(), await alice.locator("#course").boundingBox()];
   assert.ok(box.x >= view.x + view.width && box.x + box.width <= 1440, JSON.stringify({ box, view }));
   step("étudiant : exercices et états dans la barre, terminal à côté du sujet");
 
