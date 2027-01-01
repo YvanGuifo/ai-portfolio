@@ -93,8 +93,9 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
   `less`, `file`, `ps`, `top`, `strace`, `tree`, `bc`, `patch`, `zip`, `xz`, et `man`, en français quand la page existe.
 - **Administration, en séance libre** : `sudo` et `su` donnent les droits de root sur la machine de l'étudiant, et sur elle seule. Avec
   `useradd`, `usermod`, `userdel`, `groupadd`, `groupmod`, `groupdel`, `passwd`, `gpasswd` et `visudo`, il crée des comptes, change des droits ou monte un disque en mémoire.
-  - `sudo` ne demande pas de mot de passe à l'étudiant, et `su` non plus tant qu'il n'en a pas choisi un avec `sudo passwd root`. Chaque touche est
-    enregistrée : **ne jamais taper un vrai mot de passe**, seulement un mot de passe inventé pour l'exercice.
+  - Le mot de passe de `sudo` et de `su` est **le code de la classe**, rappelé à côté du terminal. `sudo` le demande une fois par terminal.
+    Chaque touche est enregistrée : **ne jamais taper un vrai mot de passe**, seulement ce code ou un mot de passe inventé pour l'exercice.
+  - Les tests d'un exercice gardent les droits de l'étudiant : ils ne peuvent pas utiliser `sudo`.
   - Les commandes tapées dans un shell root sont suivies comme les autres. Un rechargement de la page retrouve comptes et réglages ; la « Séance suivante »
     ne reprend que le dossier personnel.
   - Une machine abîmée par root se répare avec « Réinitialiser », côté enseignant. `reboot`, `poweroff` et `halt` sont neutralisés.

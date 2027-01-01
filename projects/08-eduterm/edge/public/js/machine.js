@@ -91,9 +91,9 @@ export class Machine {
 
   /**
    * Démarre depuis l'image commune, à l'heure de début fixée par le relais, avec les fichiers repris s'il y en a.
-   * `root` : « sudo » et « su » fonctionnent. Jamais pendant un TP noté, où root pourrait fausser l'empreinte des fichiers.
+   * `password` : « sudo » et « su » fonctionnent et le demandent (code de la classe). Jamais pendant un TP noté, où root pourrait fausser l'empreinte des fichiers.
    */
-  async start(startMs, home, root) {
+  async start(startMs, home, password) {
     this.#vm = new V86({
       ...MACHINE,
       wasm_path: "/vendor/v86/v86.wasm",
@@ -108,7 +108,7 @@ export class Machine {
     await this.#vm.run();
     await this.admin(`date -s @${Math.floor(startMs / 1000)} >/dev/null`);
     if (home) await this.#unpack(home);
-    if (root) await this.admin("eduterm-root");
+    if (password) await this.admin(`eduterm-root ${password}`);
     this.#vm.serial_send_bytes(0, new TextEncoder().encode("\f")); // réaffiche l'invite
     const end = performance.now() + 5000;
     while (this.tracker.bytes === 0 && performance.now() < end) await sleep(10);
@@ -268,10 +268,11 @@ export class Machine {
 
   /**
    * Rejoue un journal. Renvoie le nombre de repères jamais atteints (0 si tout s'est déroulé
-   * comme chez l'étudiant). `until` est le repère final déclaré à la remise. `onKey` précède chaque touche, une fois
+   * comme chez l'étudiant). `until` est le repère final déclaré à la remise ; sans lui,
+   * la relecture attend `commands` commandes, car la dernière peut durer. `onKey` précède chaque touche, une fois
    * transmis tout l'affichage des précédentes.
    */
-  async replay(events, { until = null, onProgress = () => {}, onKey = () => {} } = {}) {
+  async replay(events, { until = null, commands = 0, onProgress = () => {}, onKey = () => {} } = {}) {
     let missed = 0;
     const sync = new Resync();
     const waitFor = async (target) => {
@@ -295,6 +296,7 @@ export class Machine {
       onProgress((i + 1) / events.length);
     }
     if (until) await waitFor(until);
+    else for (const end = performance.now() + 10_000; this.commands.length < commands && performance.now() < end; ) await sleep(20);
     await sleep(200);
     this.#flush();
     return missed;

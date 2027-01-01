@@ -61,7 +61,12 @@ try {
   await prof.goto(`${BASE}/teacher?c=${room}`);
   await prof.locator("[data-student=Alice]").getByRole("button", { name: "Ouvrir" }).click();
 
+  assert.equal(await alice.locator("#root-code").innerText(), room);
   await type(alice, "sudo useradd -m -s /bin/bash bob; id bob");
+  await shows(alice, "Code de la classe :");
+  await type(alice, "mauvais-code");
+  await shows(alice, "Sorry, try again.");
+  await type(alice, room);
   await shows(alice, "uid=1001(bob)");
   await type(alice, "sudo passwd bob");
   await shows(alice, "New password:");
@@ -75,7 +80,9 @@ try {
   await shows(alice, "bob@tp:~$");
   await type(alice, "exit");
   await shows(alice, "logout");
-  await type(alice, "su");
+  await type(alice, "clear; echo pret; su"); // efface le « Password: » de bob, qui ferait taper trop tôt
+  await shows(alice, "pret\nPassword:");
+  await type(alice, room);
   await shows(alice, "root@tp:/home/etudiant#");
   await type(alice, "whoami > reserve.txt; chmod 600 reserve.txt");
   await alice.waitForTimeout(1000);
@@ -84,7 +91,7 @@ try {
   await type(alice, "clear; cat reserve.txt; sudo cat reserve.txt; sudo reboot");
   await shows(alice, "Permission denied\nroot\nreboot : cette machine ne s'arrête pas.");
   await alice.screenshot({ path: "e2e/out/sudo-etudiant.png" });
-  step("séance libre : compte créé, su vers bob et root, fichier de root, redémarrage refusé");
+  step("séance libre : code de la classe demandé, compte créé, su vers bob et root, fichier de root, redémarrage refusé");
 
   await alice.waitForTimeout(9000); // les touches partent au relais toutes les 8 s
   await alice.reload();
@@ -92,6 +99,10 @@ try {
   await type(alice, "clear; id bob; ls -l reserve.txt");
   await shows(alice, "uid=1001(bob)");
   await shows(alice, "-rw------- 1 root etudiant 5");
+  await type(alice, "clear; sudo -k; sudo id -u"); // le code est redemandé, et reste le même
+  await shows(alice, "Code de la classe :");
+  await type(alice, room);
+  await shows(alice, "Code de la classe : \n0\n");
   step("rechargement : comptes et droits retrouvés");
 
   await alice.waitForTimeout(9000);
@@ -99,8 +110,8 @@ try {
   assert.equal(free.result, "conforme", free.gaps.join("\n"));
   // Les commandes tapées dans le shell de root sont suivies elles aussi, et un mot de passe n'en est pas une.
   assert.deepEqual(free.commands, [
-    "sudo useradd -m -s /bin/bash bob; id bob", "sudo passwd bob", "su - bob", "whoami > reserve.txt; chmod 600 reserve.txt", "su",
-    "clear; cat reserve.txt; sudo cat reserve.txt; sudo reboot", "clear; id bob; ls -l reserve.txt",
+    "sudo useradd -m -s /bin/bash bob; id bob", "sudo passwd bob", "su - bob", "whoami > reserve.txt; chmod 600 reserve.txt", "clear; echo pret; su",
+    "clear; cat reserve.txt; sudo cat reserve.txt; sudo reboot", "clear; id bob; ls -l reserve.txt", "clear; sudo -k; sudo id -u",
   ]);
   step("relecture d'une séance libre : conforme");
 
