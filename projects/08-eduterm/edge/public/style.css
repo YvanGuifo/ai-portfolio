@@ -364,7 +364,7 @@ th { border-bottom: 2px solid var(--ink); font-weight: 600; }
 /* Boîtes de dialogue */
 dialog { width: min(34rem, 94vw); max-height: 94vh; padding: 1.5rem; border: 2px solid var(--ink); background: var(--page); color: var(--ink); }
 dialog::backdrop { background: var(--shade); }
-#remove form > * + * { margin-top: .9rem; }
+:is(#remove, #restore) form > * + * { margin-top: .9rem; }
 #verify { width: min(72rem, 96vw); }
 #verify > * + * { margin-top: 1rem; }
 #v-status { padding: .8rem 1rem; background: var(--track); }

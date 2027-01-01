@@ -1,6 +1,8 @@
 import { prove } from "./account.js";
+import { readBackup, sendBackup, takeBackup } from "./backup.js";
 import { setupBilan } from "./bilan.js";
 import { setupCatalog } from "./catalog.js";
+import { save } from "./export.js";
 import { MAX_DATES, SCENES, eraseTime, repeats, sessionState, validMinutes } from "./journal.js";
 import { $, el, post } from "./ui.js";
 import { quotaUse } from "./usage.js";
@@ -93,6 +95,26 @@ function button(textContent, action) {
   return node;
 }
 
+/** Télécharge la sauvegarde et dit où elle en est dans `state`. */
+async function backup(room, state) {
+  state.textContent = `Préparation de la sauvegarde de « ${room.title} »…`;
+  const [name, data] = await takeBackup(room, (n) => (state.textContent = `Préparation de la sauvegarde : ${plural(n, "page")}…`));
+  save(new Blob([data]), name);
+  state.textContent = `Sauvegarde « ${name} » envoyée dans tes téléchargements : vérifie qu'elle y est. Elle contient les noms, les travaux, les notes et les codes de reprise, sans chiffrement : range-la dans un endroit protégé.`;
+}
+const saving = (room) => button("Sauvegarder", async (node) => {
+  $("problem").textContent = "";
+  node.disabled = true;
+  try {
+    await backup(room, $("done"));
+  } catch (e) {
+    $("done").textContent = "";
+    $("problem").textContent = `Séance non sauvegardée : ${e.message}`;
+  }
+  node.disabled = false;
+  $("done").scrollIntoView({ block: "center" });
+});
+
 /** Actions moins courantes, repliées pour laisser les autres en vue. */
 const others = (...actions) => el("details", { className: "others" }, el("summary", { className: "button", textContent: "Autres actions" }), el("div", { className: "actions" }, ...actions));
 
@@ -116,7 +138,7 @@ function modelRow(room) {
   const create = button("Créer une séance", () => edit(null, room));
   create.className = "primary";
   const actions = el("div", { className: "actions" }, create, el("a", { className: "button", href: `/teacher?c=${room.id}`, textContent: "Préparer" }));
-  if (room.mine) actions.append(others(button("Modifier", () => edit(room)), button("Partager", () => openShare(room)), room.published ? button("Retirer du catalogue", () => catalog.remove(room)) : button("Publier au catalogue", () => catalog.publish(room)), button("Supprimer", () => askRemoval(room))));
+  if (room.mine) actions.append(others(button("Modifier", () => edit(room)), button("Partager", () => openShare(room)), saving(room), room.published ? button("Retirer du catalogue", () => catalog.remove(room)) : button("Publier au catalogue", () => catalog.publish(room)), button("Supprimer", () => askRemoval(room))));
   else actions.append(leaving(room));
   return el("li", { className: "session" },
     el("div", {}, el("h3", { textContent: room.title }), el("p", { className: "dim", textContent: `Durée prévue : ${Math.round((room.until - room.starts) / 60_000)} min${room.published ? ". Dans le catalogue commun" : ""}` }), access(room)),
@@ -137,13 +159,14 @@ function row(room, state) {
       }),
     );
   const change = room.mine ? [button("Modifier", () => edit(room)), button("Partager", () => openShare(room))] : [];
+  const copy = room.mine ? [saving(room)] : [];
   const again = [button("Séance suivante", () => edit(null, room, true)), button("Réutiliser", () => edit(null, room))];
   const end = !room.mine ? leaving(room)
     : state === "planned" && !room.students ? button("Annuler la séance", () => cancel(room))
     : button("Supprimer", () => askRemoval(room));
-  if (state === "past") actions.append(...(room.mine ? [button("Rouvrir à une autre date", () => edit(room, null, false, true))] : []), others(...again, ...change, end));
-  else if (state === "current") actions.append(...change, others(...again, end));
-  else actions.append(others(...change, ...again, end));
+  if (state === "past") actions.append(...(room.mine ? [button("Rouvrir à une autre date", () => edit(room, null, false, true))] : []), others(...again, ...change, ...copy, end));
+  else if (state === "current") actions.append(...change, others(...again, ...copy, end));
+  else actions.append(others(...change, ...again, ...copy, end));
 
   const facts = [
     state !== "planned" || room.students ? plural(room.students, "étudiant") : "Personne n'a encore rejoint",
@@ -300,6 +323,7 @@ function askRemoval(room) {
     ? `${plural(room.students, "étudiant")} : nom, matricule, présence, touches, commandes, fichiers remis, messages, notes et commentaires seront effacés, avec les cours de la séance. Une séance suivante ne pourra plus y reprendre leurs fichiers.`
     : "Aucun étudiant n'a rejoint cette séance. Ses cours seront effacés.";
   $("r-online").textContent = room.online ? `Étudiants en ligne : ${room.online}. Leur terminal s'arrêtera aussitôt.` : "";
+  $("r-saved").textContent = "";
   $("r-open").href = `/teacher?c=${room.id}`;
   $("remove").showModal();
 }
@@ -315,6 +339,62 @@ removal.addEventListener("submit", async (event) => {
     removal.querySelector(".error").textContent = `Séance non supprimée : ${e.message}`;
   }
   button.disabled = false;
+});
+$("r-save").addEventListener("click", async () => {
+  const problem = removal.querySelector(".error");
+  const buttons = removal.querySelectorAll("button"); // supprimer pendant la lecture donnerait une sauvegarde incomplète
+  problem.textContent = "";
+  for (const b of buttons) b.disabled = true;
+  try {
+    await backup(removed, $("r-saved"));
+  } catch (e) {
+    $("r-saved").textContent = "";
+    problem.textContent = `Séance non sauvegardée : ${e.message}`;
+  }
+  for (const b of buttons) b.disabled = false;
+});
+
+const restoring = $("restore").querySelector("form");
+let found = null; // sauvegarde lue, pas encore envoyée
+const ready = (on) => (restoring.querySelector(".primary").disabled = !on);
+$("to-restore").addEventListener("click", () => {
+  restoring.reset();
+  found = null;
+  ready(false);
+  restoring.querySelector(".error").textContent = $("t-state").textContent = "";
+  $("restore").showModal();
+});
+$("restore-close").addEventListener("click", () => $("restore").close());
+restoring.file.addEventListener("change", async () => {
+  const [file] = restoring.file.files;
+  found = null;
+  ready(false);
+  restoring.querySelector(".error").textContent = $("t-state").textContent = "";
+  if (!file) return;
+  try {
+    found = await readBackup(file);
+    $("t-state").textContent = `« ${found.title} », sauvegardée le ${long(found.stamp)}.`;
+    ready(true);
+  } catch (e) {
+    restoring.querySelector(".error").textContent = e.message;
+  }
+});
+restoring.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const problem = restoring.querySelector(".error");
+  problem.textContent = "";
+  ready(false);
+  restoring.file.disabled = true;
+  try {
+    await sendBackup(found, (n) => ($("t-state").textContent = `Restauration : ${Math.round((n / found.lines.length) * 100)} %`));
+    await load();
+    $("restore").close();
+    $("done").textContent = `« ${found.title} » est restaurée, avec le même lien étudiant. Si un effacement automatique est réglé, il n'aura pas lieu avant 30 jours.`;
+  } catch (e) {
+    problem.textContent = `Séance non restaurée : ${e.message}`;
+    ready(true);
+  }
+  restoring.file.disabled = false;
 });
 $("remove-close").addEventListener("click", () => $("remove").close());
 

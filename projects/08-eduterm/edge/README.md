@@ -94,6 +94,7 @@ node e2e/captures.mjs            # refait les images de ce README
 npm run e2e                      # 1 enseignant, 2 étudiants, dont un qui triche (Playwright requis)
 node e2e/apparence.mjs           # modes clair et sombre, contrastes, petits écrans, liste et écrans, raccourcis
 node e2e/suppression.mjs         # suppression d'une séance et de ses données
+node e2e/sauvegarde.mjs          # sauvegarde en un fichier, suppression, restauration à l'identique, fichiers refusés
 node e2e/effacement.mjs          # suppression d'un étudiant et effacement automatique (dates avancées dans la base)
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
