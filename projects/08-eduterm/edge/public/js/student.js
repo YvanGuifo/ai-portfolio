@@ -8,6 +8,7 @@ import { sebProof } from "./seb.js";
 import { $, connect, countdown, el, feedbackView, setScene, showState, terminal } from "./ui.js";
 
 const room = new URLSearchParams(location.search).get("c") ?? "";
+$("root-code").textContent = room;
 const SCREEN_MAX = 64 * 1024;
 const SHOWN_MAX = 4 * 1024 * 1024; // texte du terminal gardé pour l'enseignant
 const KEYS_EVERY = 8000; // 20 messages reçus comptent pour une requête, et le quota gratuit est de 100 000 par jour
@@ -471,7 +472,7 @@ async function hello(message) {
       onOutput: (bytes) => session === s && output(bytes, s),
       onCommand: () => s.ready && sendCommands(s),
     });
-    await s.machine.start(message.start, message.saved.includes("start") ? await startFiles(room, "me") : null, !message.graded);
+    await s.machine.start(message.start, message.saved.includes("start") ? await startFiles(room, "me") : null, message.graded ? null : room);
     if (message.events.length) {
       notice("Reprise de ton travail…");
       await s.machine.replay(message.events, {

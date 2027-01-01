@@ -12,8 +12,6 @@ sed -i '/^root:/s|:/bin/sh$|:/bin/bash|' /etc/passwd
 printf '/bin/bash\n/bin/dash\n' >>/etc/shells
 echo '127.0.0.1 localhost tp' >/etc/hosts
 
-# « su » passe en root sans mot de passe, tant que l'étudiant n'en a pas choisi un avec « sudo passwd root ».
-busybox passwd -d root >/dev/null
 addgroup -S sudo
 
 # yescrypt, le choix d'Ubuntu, est trop lent dans une machine émulée.
@@ -29,13 +27,15 @@ for service in su su-l sudo sudo-i passwd other; do
   } >/etc/pam.d/$service
 done
 
-# Pas de mot de passe pour etudiant : chaque touche est enregistrée, il pourrait taper celui d'un vrai compte.
+# Demandé une fois par terminal, sans délai d'oubli : la relecture va plus vite que l'étudiant, et la question
+# reposée au bout de 15 minutes n'y apparaîtrait pas au même moment.
 cat >/etc/sudoers <<'FIN'
-Defaults env_reset, !syslog, !use_pty
+Defaults env_reset, !syslog, !use_pty, timestamp_timeout=-1, lecture=never
+Defaults passprompt="Code de la classe : "
 Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 root ALL=(ALL:ALL) ALL
 %sudo ALL=(ALL:ALL) ALL
-etudiant ALL=(ALL:ALL) NOPASSWD: ALL
+etudiant ALL=(ALL:ALL) ALL
 FIN
 chmod 440 /etc/sudoers
 
@@ -49,6 +49,8 @@ cp /usr/local/bin/sudo /usr/local/bin/su
 
 cat >/usr/sbin/eduterm-root <<'FIN'
 #!/bin/sh
+# $1 : code de la classe, mot de passe de root et d'etudiant.
+printf 'root:%s\netudiant:%s\n' "$1" "$1" | busybox chpasswd -c sha512
 rm -f /usr/local/bin/sudo /usr/local/bin/su
 chmod 4755 /usr/bin/sudo /bin/su /usr/bin/passwd /usr/bin/gpasswd
 FIN
