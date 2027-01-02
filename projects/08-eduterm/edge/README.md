@@ -99,6 +99,7 @@ node e2e/effacement.mjs          # suppression d'un étudiant et effacement auto
 node e2e/partage.mjs             # modèles de TP, partage avec un collègue et droits de chacun
 node e2e/depart.mjs              # fichiers de départ : séance libre, TP noté, relecture, suite ; travail téléchargé par l'étudiant
 node e2e/demonstration.mjs       # terminal de l'enseignant en direct : retard, binôme, coupure, TP noté
+node e2e/guides.mjs              # guides d'une page : impression A4, liens, consignes essayées dans la machine
 node e2e/suite.mjs               # séance suivante : fichiers repris, code, TP noté
 node e2e/liste.mjs               # liste de la classe : import CSV, entrées refusées, absents, séance suivante
 node e2e/exercices.mjs           # exercices vérifiés : indices, avancée de la classe, résultats forgés, TP noté
