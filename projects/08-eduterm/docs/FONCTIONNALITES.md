@@ -17,7 +17,7 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 | [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail, copies qui se ressemblent |
 | [9. Notation](#9-notation) | grille modifiable, notes, statistiques, export CSV |
 | [10. Après la séance](#10-après-la-séance) | export des travaux, bilan du semestre, séance suivante, sauvegarde et restauration, suppression, effacement automatique |
-| [11. Interface](#11-interface) | clair et sombre, petits écrans, clavier |
+| [11. Interface](#11-interface) | clair et sombre, petits écrans, clavier, guides d'une page |
 | [12. Version serveur](#12-version-serveur-docker) | conteneurs, tableau de bord, administration |
 
 ## 1. Compte enseignant
@@ -298,6 +298,8 @@ Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, o
 - **Petits écrans** : la barre des sections se replie sous « Menu » et les panneaux s'empilent.
 - **Accessibilité** : contrastes contrôlés par les essais automatiques, repère visible au clavier, annonces pour les
   lecteurs d'écran, et animations coupées si l'appareil le demande. Aucun audit d'accessibilité complet n'a été fait.
+- **Guides d'une page**, pour l'étudiant et pour l'enseignant, ouverts depuis l'accueil et l'espace enseignant, et imprimables sur une feuille A4. Ils
+  ne sont pas proposés à côté du terminal : les ouvrir compterait comme une sortie de la page.
 - **Essais** : automatiques dans Chromium seulement. Firefox et Safari ont été essayés par l'enseignant le 31/12/2026, sans problème signalé, avant l'ajout de la lecture seule. Une vraie classe reste à essayer.
 
 ## 12. Version serveur (Docker)
