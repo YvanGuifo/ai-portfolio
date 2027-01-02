@@ -10,9 +10,9 @@ Les limites utiles à l'enseignant sont dites avec chaque fonction ; les garanti
 | [1. Compte enseignant](#1-compte-enseignant) | compte sans e-mail, code de secours, changement de mot de passe, administrateur, quota du jour |
 | [2. Séances](#2-séances) | création, horaire, fin réelle, prolongation, nouvelles dates, décors, modèles, réutilisation, catalogue commun, partage |
 | [3. Étudiants](#3-étudiants) | lien de la classe, liste officielle, matricule, présence, code de reprise |
-| [4. Poste Linux](#4-poste-linux-de-létudiant) | terminal complet dans l'onglet, commandes installées, reprise après rechargement |
-| [5. Suivi en direct](#5-suivi-en-direct) | liste, écrans, prise en main, signaux, mains levées, messages, sorties de page, travail en binôme |
-| [6. Cours et sujets](#6-cours-et-sujets) | documents, sujet commun, exercices individualisés, exercices vérifiés |
+| [4. Poste Linux](#4-poste-linux-de-létudiant) | terminal complet dans l'onglet, commandes installées, reprise après rechargement, travail téléchargeable par l'étudiant |
+| [5. Suivi en direct](#5-suivi-en-direct) | liste, écrans, terminal de l'enseignant montré à la classe, prise en main, signaux, mains levées, messages, sorties de page, travail en binôme |
+| [6. Cours et sujets](#6-cours-et-sujets) | documents, fichiers de départ, sujet commun, exercices individualisés, exercices vérifiés |
 | [7. TP noté](#7-tp-noté) | machine neuve, chronomètre, temps majoré, remise automatique, alertes, Safe Exam Browser, questions à la remise |
 | [8. Vérification et relecture](#8-vérification-et-relecture) | touches rejouées, comparaison, film du travail, copies qui se ressemblent |
 | [9. Notation](#9-notation) | grille modifiable, notes, statistiques, export CSV |
@@ -103,6 +103,9 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Absents** : tout ce qui demande un réseau (`apt`, `ssh`, `curl`), les services (`systemctl`), `gdb` et `perl`.
 - **Reprise** : après un rechargement ou une coupure, la machine est reconstruite en rejouant les touches.
 - **Travail enregistré** pour la séance suivante pendant les pauses de frappe, et avec « Enregistrer maintenant ».
+- **Télécharger mon travail** : un ZIP avec les fichiers du dossier personnel (1 Mo au plus chacun, liens symboliques non compris) et les
+  commandes avec leur heure. Possible en séance libre et après la fin de la séance, avec le dernier travail enregistré. Le travail d'un TP noté ne se
+  télécharge pas, et rien ne se télécharge pendant un TP noté.
 - **Appeler l'enseignant**, puis baisser la main ; l'étudiant voit que son appel est bien transmis. Il peut dire pourquoi, une fois par appel :
   un motif dans une liste (bloqué, question sur le sujet, problème technique, j'ai terminé) et une précision de 200 caractères au plus.
 - **Temps restant**, avec un rappel à 5 minutes et à 1 minute de la fin.
@@ -116,6 +119,10 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 
 - **Liste** : nom et matricule, exercices réussis, dernière commande, activité.
 - **Écrans** : tous les terminaux de la classe en direct.
+- **Montrer mon terminal** : l'enseignant ouvre sa propre machine Linux, avec les fichiers de départ de la séance libre, et la classe la voit en
+  direct à côté de la sienne. Les étudiants ne peuvent pas y taper, et chacun peut la masquer. Un étudiant arrivé en retard voit l'écran entier.
+  Un seul enseignant montre son terminal à la fois, jamais pendant un TP noté, et rien n'en est enregistré. Cette machine occupe environ 750 Mo
+  de mémoire dans l'onglet de l'enseignant.
 - **Compteurs** : étudiants en ligne, mains levées, travaux rendus, alertes.
 - **Ouvrir un étudiant** à côté de la liste : son terminal, ses commandes, ses alertes, ses messages, son sujet.
 - **Prendre la main** sur son terminal pour l'aider. Ces touches sont enregistrées à part, au nom de l'enseignant.
@@ -155,6 +162,14 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 - **Quand montrer un document** : en séance libre seulement, en séance libre et pendant un TP noté, ou **pendant un TP noté seulement**. Dans
   ce dernier cas, l'étudiant n'en voit ni le contenu ni le nom avant le début, et le document disparaît à la fin de l'épreuve. Le réglage se change à
   tout moment. Pour une adresse web, EduTerm cache le lien, mais le site reste ouvert à ceux qui connaissent déjà l'adresse.
+- **Fichiers de départ** : scripts, données ou squelettes de code, déposés par fichiers ou par dossier. Chaque étudiant les trouve dans son
+  dossier personnel, en séance libre, pendant un TP noté, ou les deux. 512 Kio au plus par séance, soit environ 4 secondes de démarrage en plus
+  au maximum (mesuré sur une seule machine).
+  - Un fichier que l'étudiant a déjà sous le même nom n'est jamais remplacé. Un script qui commence par `#!` est exécutable.
+  - Un ajout en cours de séance arrive aussitôt chez ceux qui n'ont encore rien tapé. Les autres gardent leur machine : « Réinitialiser » leur donne
+    la nouvelle version, mais efface leurs fichiers.
+  - Un fichier réservé au TP noté n'est pas annoncé avant le début, et rien ne change pendant l'épreuve. « Vérifier » repart des mêmes fichiers.
+  - « Réutiliser », « Séance suivante », les modèles, le catalogue et la sauvegarde les gardent.
 - **Lecture seule pour le TP noté** : un cours montré pendant un TP noté, un document donné comme sujet noté et les
   exercices d'un TP noté ne se copient pas, ne s'impriment pas et ne se téléchargent pas. L'étudiant les lit seulement dans
   EduTerm. Une adresse web échappe à cette protection, et l'enseignant en est averti. Une capture d'écran, une photo ou les
@@ -181,7 +196,7 @@ L'identité n'est pas vérifiée : la liste écarte les inconnus, mais un étudi
 
 ![TP noté chronométré](../edge/docs/tp-note.jpg)
 
-- **Machine neuve** pour chaque étudiant au démarrage ; les fichiers d'avant n'y sont pas repris.
+- **Machine neuve** pour chaque étudiant au démarrage ; les fichiers d'avant n'y sont pas repris, seuls s'y trouvent les fichiers de départ prévus pour l'épreuve.
 - **Durée** au choix : 30 minutes à 2 heures, une valeur libre de 1 à 480 minutes, ou sans limite.
 - **Compte à rebours** visible par tous, et « Ajouter 5 minutes » pour toute la classe.
 - **Temps majoré par étudiant** : un quart, un tiers, la moitié ou le double, avant ou pendant l'épreuve. Chacun voit son propre
@@ -254,7 +269,7 @@ Un écart peut aussi venir d'une commande qui dépend de l'heure ou du hasard, o
   et l'export les compare aux empreintes remises. Tout cela vient du navigateur de l'étudiant : la version fiable est celle de la relecture.
 - **Séance suivante**, pour le même groupe : chacun retrouve ses fichiers dans un Linux neuf, même sur un autre ordinateur, avec
   son matricule et son code de reprise. Un absent reprend son travail d'avant. Un TP noté part toujours d'une
-  machine vide, et son contenu n'est jamais repris. Limite : 1 Mo compressé par étudiant.
+  machine neuve, et son contenu n'est jamais repris. Limite : 1 Mo compressé par étudiant.
 - **Bilan du semestre**, dans « Mes séances » : l'enseignant coche les séances d'un groupe et obtient, pour chaque étudiant, ses notes, ses
   présences et sa moyenne sur 20, avec un export CSV. L'étudiant est reconnu par son matricule, même s'il a écrit son nom autrement. Seules les
   notes complètes comptent, chaque séance pèse autant, et une absence ne vaut pas zéro. Les séances partagées par un collègue sont comprises ;

@@ -12,7 +12,7 @@ export function setupCourses(room, isGraded) {
 }
 
 const WHEN = [[FREE, "En séance libre"], [BOTH, "Pendant un TP noté"]];
-const COURSE_WHEN = [[FREE, "En séance libre seulement"], [BOTH, "En séance libre et pendant un TP noté"], [EXAM, "Pendant un TP noté seulement"]];
+export const COURSE_WHEN = [[FREE, "En séance libre seulement"], [BOTH, "En séance libre et pendant un TP noté"], [EXAM, "Pendant un TP noté seulement"]];
 export const whenSelect = (when, attributes = {}, choices = WHEN) => {
   const select = el("select", { name: "exam", ...attributes }, ...choices.map(([value, textContent]) => el("option", { value, textContent })));
   select.value = String(Number(when));

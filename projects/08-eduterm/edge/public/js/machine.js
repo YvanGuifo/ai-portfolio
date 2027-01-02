@@ -1,5 +1,6 @@
 // La machine Linux de l'étudiant, émulée par v86 dans l'onglet.
 import { V86 } from "../vendor/v86/libv86.mjs";
+import { gzip } from "./archive.js";
 import { MACHINE } from "./config.js";
 import { Tracker, pauseBefore, isNewCommand, parseFingerprint, Resync } from "./journal.js";
 
@@ -56,6 +57,13 @@ export async function startFiles(room, who) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/** Fichiers de départ donnés par l'enseignant. `who` : comme startFiles, ou « free » pour la machine de l'enseignant. */
+export async function kitFor(room, who) {
+  const response = await fetch(`/api/rooms/${room}/kit/${who}`);
+  if (!response.ok) throw new Error("les fichiers de départ n'ont pas pu être lus");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 async function* streamOf(body) {
   const reader = body.getReader();
   for (;;) {
@@ -90,10 +98,10 @@ export class Machine {
   }
 
   /**
-   * Démarre depuis l'image commune, à l'heure de début fixée par le relais, avec les fichiers repris s'il y en a.
+   * Démarre depuis l'image commune, à l'heure de début fixée par le relais, avec les fichiers repris (`home`) et ceux de l'enseignant (`kit`).
    * `password` : « sudo » et « su » fonctionnent et le demandent (code de la classe). Jamais pendant un TP noté, où root pourrait fausser l'empreinte des fichiers.
    */
-  async start(startMs, home, password) {
+  async start(startMs, home, kit, password) {
     this.#vm = new V86({
       ...MACHINE,
       wasm_path: "/vendor/v86/v86.wasm",
@@ -108,6 +116,7 @@ export class Machine {
     await this.#vm.run();
     await this.admin(`date -s @${Math.floor(startMs / 1000)} >/dev/null`);
     if (home) await this.#unpack(home);
+    if (kit) await this.#add(kit);
     if (password) await this.admin(`eduterm-root ${password}`);
     this.#vm.serial_send_bytes(0, new TextEncoder().encode("\f")); // réaffiche l'invite
     const end = performance.now() + 5000;
@@ -264,6 +273,14 @@ export class Machine {
     const done = await this.admin("busybox su -s /bin/sh etudiant -c 'tar -xf /tmp/reprise.tar -C /home/etudiant' >/dev/null 2>&1; echo $?");
     await this.admin(`echo ${btoa(MODES)} | base64 -d >/tmp/droits; busybox su -s /bin/sh etudiant /tmp/droits; rm -f /tmp/reprise /tmp/reprise.tar /tmp/droits`);
     if (done.trim() !== "0") throw new Error("les fichiers de la séance précédente sont illisibles");
+  }
+
+  /** Ajoute les fichiers de départ sans jamais remplacer ceux de l'étudiant. Le « tar -k » de BusyBox s'arrête au premier fichier présent. */
+  async #add(kit) {
+    await this.#write("/tmp/depart", await gzip(kit));
+    const done = await this.admin("mkdir /tmp/kit && base64 -d /tmp/depart | gunzip | tar -xf - -o -C /tmp/kit; echo $?");
+    await this.admin("busybox su -s /bin/sh etudiant -c 'cp -rn --preserve=timestamps /tmp/kit/. /home/etudiant/' >/dev/null 2>&1; rm -rf /tmp/kit /tmp/depart");
+    if (done.trim() !== "0") throw new Error("les fichiers de départ sont illisibles");
   }
 
   /**

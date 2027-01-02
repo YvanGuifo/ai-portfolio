@@ -1,6 +1,8 @@
-import { gzip } from "./archive.js";
+import { gunzip, gzip, safePath, zip } from "./archive.js";
+import { commandsText, file, save as download } from "./export.js";
 import { AWAY_MS, MATE, REASONS, formatLeft, homeDue, isPaste, showCode } from "./journal.js";
-import { Machine, loadImage, startFiles } from "./machine.js";
+import { untar } from "./kit.js";
+import { Machine, kitFor, loadImage, startFiles } from "./machine.js";
 import { setupMessages } from "./messages.js";
 import { number } from "./grades.js";
 import { setupReader } from "./reader.js";
@@ -19,7 +21,7 @@ const term = terminal($("term"), () => {
   const style = getComputedStyle(main);
   const beside = !$("course").hidden && matchMedia("(min-width: 60.01rem)").matches; // cours à côté, et non au-dessus
   return {
-    width: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24 - (beside ? $("course").offsetWidth + 16 : 0),
+    width: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24 - (beside ? $("course").offsetWidth + 16 : 0) - (beside || $("demo").hidden || !matchMedia("(min-width: 60.01rem)").matches ? 0 : $("demo").offsetWidth + 16),
     height: innerHeight - $("top").offsetHeight - (matchMedia("(max-width: 70rem)").matches ? document.querySelector("header").offsetHeight : 0) - 210,
     max: 22,
   };
@@ -197,6 +199,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     }
     if (state === "supprimée" || state === "non inscrit") {
       closeQuiz();
+      demo(false);
       session = null; // arrête aussi un démarrage ou un envoi en cours
       $("boot").classList.add("done");
       $("mode").hidden = $("submit").hidden = $("hand").hidden = $("keep").hidden = true;
@@ -210,6 +213,10 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     }
   },
   onBinary(frame) {
+    if (frame[0] > 1) { // terminal de l'enseignant
+      if (frame[0] === 3) demoTerm?.reset();
+      return demoTerm?.write(frame.subarray(1));
+    }
     if (!guest) return; // seul l'invité d'un binôme reçoit un écran
     if (frame[0] === 1) term.reset();
     term.write(frame.subarray(1));
@@ -224,6 +231,7 @@ const link = connect(`/api/rooms/${room}/ws/student`, {
     if (message.t === "host") return void (guest && hostState({ ...guest, online: message.online }));
     if (message.t === "seb") return seb(message);
     if (message.t === "hand") return hand(message.hand, message.reason);
+    if (message.t === "demo") return demo(message.on);
     if (message.t === "feedback") return feedback(message.feedback);
     if (message.t === "courses") return reader.courses(message.courses);
     if (message.t === "subject") return reader.subject(message.subject, Boolean(session?.graded));
@@ -265,6 +273,7 @@ const moment = (ts) => new Date(ts).toLocaleString("fr-FR", { weekday: "long", d
 
 /** Séance pas encore ouverte, ou finie. La page reste connectée : le relais la rouvrira sans rechargement. */
 async function closed({ title, scene, name, code, starts, until, next, now, feedback: given }) {
+  demo(false);
   guest = null;
   pair(null);
   if (!session?.ready) session = null; // arrête un démarrage en cours : il reprendra à l'ouverture
@@ -309,6 +318,7 @@ async function seb({ state, refused = false }) {
 
 /** TP noté sans Safe Exam Browser reconnu : pas de machine, ni sujet, ni cours. La page reste connectée et s'ouvrira toute seule. */
 async function barred({ refused, title, scene, name, ends, now }) {
+  demo(false);
   const old = setAside();
   suspended = false;
   setScene(scene);
@@ -387,14 +397,38 @@ async function joinMate(message) {
   clock(message.ends, message.now);
   term.reset();
   hostState({ host: message.host, online: message.online });
+  demo(message.demo);
   await stop(old);
 }
+
+// ------------------------------------------------------------- terminal de l'enseignant
+let demoTerm = null;
+/** L'enseignant montre son terminal, ou s'arrête. Masqué par l'étudiant, il le reste jusqu'à la démonstration suivante. */
+function demo(on) {
+  if (!on) {
+    $("demo").hidden = $("demo-again").hidden = true;
+    return void dispatchEvent(new Event("resize")); // mon terminal reprend la place
+  }
+  if (!$("demo-again").hidden || !$("demo").hidden) return;
+  $("demo").hidden = false;
+  demoTerm ??= terminal($("demo-term"), () => ({ width: $("demo").clientWidth - 24, max: 18 }), { disableStdin: true });
+  dispatchEvent(new Event("resize"));
+}
+function hideDemo(hidden) {
+  $("demo").hidden = hidden;
+  $("demo-again").hidden = !hidden;
+  dispatchEvent(new Event("resize"));
+  (hidden ? $("demo-again") : $("demo-hide")).focus();
+}
+$("demo-hide").addEventListener("click", () => hideDemo(true));
+$("demo-again").addEventListener("click", () => hideDemo(false));
 
 async function hello(message) {
   const reopened = suspended;
   suspended = false;
   guest = null;
   pair(message.pair);
+  demo(message.demo);
   seen = message.seen;
   setScene(message.scene);
   document.querySelector(".desk").hidden = $("keep-now").hidden = false;
@@ -472,7 +506,7 @@ async function hello(message) {
       onOutput: (bytes) => session === s && output(bytes, s),
       onCommand: () => s.ready && sendCommands(s),
     });
-    await s.machine.start(message.start, message.saved.includes("start") ? await startFiles(room, "me") : null, message.graded ? null : room);
+    await s.machine.start(message.start, message.saved.includes("start") ? await startFiles(room, "me") : null, message.kit.length ? await kitFor(room, "me") : null, message.graded ? null : room);
     if (message.events.length) {
       notice("Reprise de ton travail…");
       await s.machine.replay(message.events, {
@@ -488,7 +522,12 @@ async function hello(message) {
   $("boot").classList.add("done");
   sendCommands(s);
   if (s.locked) return finished();
-  notice(message.graded ? `TP noté : la machine est neuve, tes touches et tes sorties de cette page sont enregistrées.${message.ask ? " À la remise, tu auras quelques minutes pour répondre à 3 questions sur tes propres commandes." : ""}` : message.saved.includes("start") && !message.events.length ? "Tes fichiers de la séance précédente sont là." : "");
+  const fresh = !message.events.length;
+  const given = message.kit.length && (message.graded || fresh) ? `Fichiers donnés par l'enseignant, dans ton dossier personnel : ${message.kit.slice(0, 6).join(", ")}${message.kit.length > 6 ? ` et ${message.kit.length - 6} autre${message.kit.length > 7 ? "s" : ""}` : ""}.` : "";
+  const begun = message.graded
+    ? `TP noté : la machine est neuve, tes touches et tes sorties de cette page sont enregistrées.${message.ask ? " À la remise, tu auras quelques minutes pour répondre à 3 questions sur tes propres commandes." : ""}`
+    : message.saved.includes("start") && fresh ? "Tes fichiers de la séance précédente sont là." : "";
+  notice([begun, given].filter(Boolean).join(" "));
   for (const [text, teacher] of s.queued.splice(0)) input(text, teacher);
   term.focus();
   if (s.closing) submit();
@@ -532,7 +571,7 @@ function input(text, teacher = null) {
   s.machine.send(text);
   s.dirty = true;
   s.touched = performance.now();
-  if (isPaste(text)) flushKeys(); // l'alerte de collage ne doit pas attendre
+  if (isPaste(text) || !s.next) flushKeys(); // l'alerte de collage, et le signe qu'il a commencé, ne doivent pas attendre
 }
 
 /** `now` : le relais écrit et confirme tout de suite, au lieu d'attendre l'envoi du reste de la classe. */
@@ -625,6 +664,37 @@ async function saveHome(s) {
 $("keep-now").addEventListener("click", async () => {
   if (session) await keep(session);
   term.focus();
+});
+
+/** L'étudiant emporte son travail libre. Sans machine ouverte ici (séance finie, binôme), c'est le dernier enregistré. */
+$("take").addEventListener("click", async () => {
+  const say = (text) => ($("taken").textContent = text);
+  const s = session?.ready && !session.graded ? session : null;
+  $("take").disabled = true;
+  say("Préparation de tes fichiers…");
+  try {
+    if (s) sendCommands(s);
+    const read = (kind) => fetch(`/api/rooms/${room}/mine/${kind}`);
+    const list = await read("commands");
+    if (!list.ok) throw new Error((await list.json()).error);
+    const { commands } = await list.json();
+    let data = null;
+    let skipped = 0;
+    if (s) ({ skipped, data } = await s.machine.home());
+    else {
+      const response = await read("home");
+      if (response.ok) data = await response.arrayBuffer();
+      else if (response.status !== 404) throw new Error((await response.json()).error);
+    }
+    const files = data ? untar(await gunzip(data)) : [];
+    if (!files.length && !commands.length) return say("Rien à télécharger pour l'instant.");
+    download(zip([["commandes.txt", commandsText(commands)], ...files.map(([path, bytes]) => [`travail/${safePath(path)}`, bytes])]), `mon-travail-${file($("title").textContent)}.zip`);
+    say(`${files.length} fichier${files.length > 1 ? "s" : ""} et ${commands.length} commande${commands.length > 1 ? "s" : ""} téléchargés.${skipped ? ` Fichiers de plus de 1 Mo non inclus : ${skipped}.` : ""}`);
+  } catch (error) {
+    say(`Téléchargement impossible : ${error.message}.`);
+  } finally {
+    $("take").disabled = false;
+  }
 });
 setInterval(() => session && homeDue(session, performance.now()) && keep(session), 1000);
 

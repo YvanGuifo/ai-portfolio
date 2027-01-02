@@ -57,13 +57,16 @@ async function transcript(bytes) {
   return `${result.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim()}\n`;
 }
 
+export const commandsText = (commands) =>
+  commands.map((c, i) => `${stamp(c.ts)}  ${commands[i - 1]?.cwd ?? "/home/etudiant"} $ ${c.cmd}${c.code ? `    (échec ${c.code})` : ""}\n`).join("");
+
 /** Dossier d'un étudiant. `files` et `screen` sont compressés ; null s'ils n'ont pas été reçus. */
 async function folder(log, files, screen, declared = log.files) {
   const base = `${safeName(`${log.matricule ?? ""} ${log.name}`.trim())} (${log.id})`;
   const remarks = log.alerts.map((a) => `${stamp(a.ts)} : ${a.kind}${a.detail ? ` : ${a.detail}` : ""}`);
   if (log.pair) remarks.unshift(`Travail fait en binôme avec ${log.pair}, sur une seule machine : les deux dossiers sont identiques.`);
   const entries = [
-    [`${base}/commandes.txt`, log.commands.map((c, i) => `${stamp(c.ts)}  ${log.commands[i - 1]?.cwd ?? "/home/etudiant"} $ ${c.cmd}${c.code ? `    (échec ${c.code})` : ""}\n`).join("")],
+    [`${base}/commandes.txt`, commandsText(log.commands)],
   ];
   if (log.subject?.length)
     entries.push([`${base}/sujet.txt`, log.subject.map((e, i) => `${exerciseTitle(e, i)} (variante ${e.number})\n\n${e.text}\n\nRéponse attendue : ${e.answer || "non précisée"}\n${e.result ? `\n${resultText(e.result)}\n` : ""}`).join("\n\n")]);
